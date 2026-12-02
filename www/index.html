@@ -120,6 +120,7 @@ table.tbl{width:100%;border-collapse:collapse;font-size:14px}
 .stampbar span{flex:1;height:8px;border-radius:4px;background:#e6dcc8}
 .stampbar span.on{background:var(--blue)}
 .stampbar span.next{background:#9db3ef}
+.stampbar span.mark{box-shadow:inset 0 -3px 0 #e0a24a}
 .pay-btn{height:56px;border-radius:14px;font-size:17px;font-weight:700}
 .profit{display:flex;justify-content:space-between;font-size:12px;color:var(--ok);background:var(--ok-bg);padding:8px 10px;border-radius:10px}
 .cart-fab{display:none}
@@ -169,7 +170,11 @@ table.tbl{width:100%;border-collapse:collapse;font-size:14px}
   body.print-receipt .app{display:none}
   body.print-receipt .overlay{position:static;background:none;padding:0}
   body.print-receipt .modal{max-height:none;box-shadow:none}
-  body.print-receipt .modal-head,body.print-receipt .modal-foot{display:none}
+  body.print-receipt .modal-head,body.print-receipt .modal-foot,body.print-receipt .no-print{display:none}
+  body.print-receipt .modal-body{padding:0}
+  body.print-receipt .receipt{width:54mm;border:none;padding:0;font-size:11px;background:#fff}
+  body.print-receipt.paper-80 .receipt{width:76mm;font-size:12px}
+  @page{margin:4mm}
 }
 </style>
 </head>
@@ -226,6 +231,7 @@ var ICON = {
   menu: '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
   stok: '<path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10"/>',
   laporan: '<path d="M4 20V10M10 20V4M16 20v-7M2 20h20"/>',
+  keu: '<rect x="2" y="6" width="20" height="14" rx="2"/><path d="M2 10h20M16 15h2"/><path d="M6 6l9-3 1 3"/>',
   set: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   down: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
   check: '<path d="M5 12l5 5 9-10"/>'
@@ -236,13 +242,17 @@ function icon(n, s) { s = s || 22; return '<svg aria-hidden="true" width="' + s 
 function seed() {
   var now = new Date();
   var st = {
-    version: 1, counter: 0, createdAt: now.toISOString(),
+    version: 2, counter: 0, createdAt: now.toISOString(), _schemaFrom: 2,
     settings: {
       storeName: 'BURPI', tagline: 'Bikin kenyang, bikin burpi.', ownerWa: '',
       waste: 0.05, hppGreen: 40, hppOrange: 50, showProfit: true,
       stampMin: 15000, stampExpiryDays: 60, requireConsent: true,
       refDiscount: 5000, refBonus: 2, refMaxPerMonth: 5, shopDays: 5,
-      fixedCosts: [{ name: 'Gaji karyawan', amount: 2500000 }, { name: 'Sewa tempat', amount: 0 }, { name: 'Listrik, gas & air', amount: 0 }],
+      cardSize: 10, midRewardAt: 5, voucherDays: 30,
+      sources: ['Lewat depan toko', 'Teman / keluarga', 'Instagram', 'TikTok', 'Ojek online', 'Lainnya'],
+      recurringCosts: [{ name: 'Gaji karyawan', category: 'Gaji & upah', amount: 2500000, account: 'bank' }, { name: 'Sewa tempat', category: 'Sewa tempat', amount: 0, account: 'bank' }, { name: 'Listrik, gas & air', category: 'Listrik, gas & air', amount: 0, account: 'tunai' }],
+      opening: { date: '', tunai: 0, bank: 0 },
+      ownerPin: '', pinRecovery: '', stockCounts: [], printer: { mode: 'none', width: 58, autoPrint: false, header: '', footer: '' },
       qris: '', lastExportAt: ''
     },
     ingredients: [
@@ -276,7 +286,9 @@ function seed() {
     batches: [],
     members: [],
     transactions: [],
-    logs: []
+    logs: [],
+    vouchers: [],
+    cash: []
   };
   function kopiRec(base, extra, cupR) {
     return [{ ing: 'konsentrat', qty: base }].concat(extra).concat([{ ing: cupR ? 'cupR' : 'cupL', qty: 1 }]);
@@ -328,19 +340,30 @@ function seed() {
     B('keju_potong', 8, 2, 1), B('saus', 380, 2, 5), B('acar', 300, 4, 10), B('bawang', 120, 0, 1)
   ];
   var M = [
-    ['Rina', '081234562231', 7, 17, 0, 1], ['Dimas', '085712349012', 10, 19, 1, 4], ['Ayu', '081398764470', 3, 13, 3, 0],
-    ['Bagas', '089611221185', 6, 6, 25, 1], ['Sekar', '082155443307', 1, 1, 0, 0], ['Yoga', '087866006624', 5, 15, 6, 0],
-    ['Laras', '081177337759', 2, 22, 31, 3], ['Fajar', '083822110941', 7, 7, 2, 0]
+    ['Rina', '081234562231', 7, 17, 0, 'Instagram', []], ['Dimas', '085712349012', 2, 22, 1, 'Teman / keluarga', ['free_coffee', 'upgrade']], ['Ayu', '081398764470', 3, 13, 3, 'Lewat depan toko', []],
+    ['Bagas', '089611221185', 6, 6, 25, 'TikTok', []], ['Sekar', '082155443307', 1, 1, 0, 'Teman / keluarga', []], ['Yoga', '087866006624', 5, 15, 6, 'Lewat depan toko', ['upgrade']],
+    ['Laras', '081177337759', 2, 22, 31, 'Instagram', []], ['Fajar', '083822110941', 7, 7, 2, 'Ojek online', []]
   ];
-  st.members = M.map(function (m) {
+  var VL = { upgrade: 'Upgrade ke Large gratis', free_coffee: '1 kopi regular gratis' };
+  st.members = M.map(function (m, ix) {
     var last = addDays(now, -m[4]).toISOString();
-    return { id: uid('m'), name: m[0], phone: m[1], code: '', stamps: m[2], used5: m[2] >= 5 && m[2] < 10 && m[0] !== 'Yoga', lastStampAt: last, lastVisit: last, visits: m[3], spend: m[3] * 26000, createdAt: addDays(now, -45).toISOString(), referredBy: null, pendingReferral: false, consent: true };
+    return { id: uid('m'), name: m[0], phone: m[1], code: '', stamps: m[2], lifetimeStamps: m[3], cardsCompleted: Math.floor(m[3] / 10), lastStampAt: last, lastVisit: last, visits: m[3], spend: m[3] * 26000, createdAt: addDays(now, -60 + ix).toISOString(), referredBy: null, pendingReferral: false, consent: true, source: m[5], _v: m[6] };
   });
-  st.members.forEach(function (m) { m.code = makeCode(m.name, m.phone, st.members); });
+  st.members.forEach(function (m) {
+    m.code = makeCode(m.name, m.phone, st.members);
+    m._v.forEach(function (type, k) { st.vouchers.push({ id: uid('v'), memberId: m.id, type: type, label: VL[type], value: 0, issuedAt: addDays(now, -3 - k).toISOString(), expiresAt: addDays(now, 27 - k).toISOString(), usedAt: null, usedTx: null, voidAt: null, source: type === 'upgrade' ? 'Stempel ke-5' : 'Stempel ke-10' }); });
+    delete m._v;
+  });
+  st.members.filter(function (m) { return m.name === 'Laras'; })[0].referredBy = st.members.filter(function (m) { return m.name === 'Rina'; })[0].id;
   st.logs = [
     { id: uid('l'), type: 'purchase', at: addDays(now, -3).toISOString(), ing: 'uht', qty: 6000, cost: 126000, note: 'Belanja rutin' },
     { id: uid('l'), type: 'purchase', at: addDays(now, -2).toISOString(), ing: 'roti', qty: 30, cost: 60000, note: '' }
   ];
+  st.logs.forEach(function (l) { st.cash.push({ id: uid('c'), at: l.at, kind: 'purchase', category: 'Belanja bahan', description: (l.ing === 'uht' ? 'UHT 6.000 ml' : 'Roti burger 30 pcs') + ' (contoh)', amount: l.cost, account: 'tunai', toAccount: null, refId: l.id, createdAt: l.at }); });
+  function C(days, kind, cat, desc, amt, acc) { st.cash.push({ id: uid('c'), at: addDays(now, -days).toISOString(), kind: kind, category: cat, description: desc, amount: amt, account: acc, toAccount: null, refId: null, createdAt: addDays(now, -days).toISOString() }); }
+  C(5, 'expense', 'Listrik, gas & air', 'Isi ulang gas 12 kg (contoh)', 220000, 'tunai');
+  C(4, 'expense', 'Marketing & promosi', 'Cetak stiker & brosur (contoh)', 150000, 'bank');
+  C(2, 'expense', 'Perlengkapan & kebersihan', 'Sabun, tisu, plastik sampah (contoh)', 45000, 'tunai');
   return st;
 }
 function makeCode(name, phone, list) {
@@ -376,6 +399,7 @@ function genDemo() {
   txs.sort(function (a, b) { return new Date(a.at) - new Date(b.at); });
   txs.forEach(function (t, i) { t.no = i + 1; if (t.method === 'tunai') { t.cash = Math.ceil(t.total / 10000) * 10000; t.change = t.cash - t.total; } });
   S.transactions = txs; S.counter = txs.length;
+  S.settings.opening = { date: dkey(addDays(now, -7)), tunai: 300000, bank: 1000000 };
 }
 
 /* ------------------------------ state ---------------------------------- */
@@ -388,7 +412,7 @@ var firstRun = false;
    standar, jadi bisa diekspor (Pengaturan → Ekspor database) dan dipindah
    ke Postgres/Supabase, MySQL, atau Firestore saat butuh sistem online.
    ========================================================================= */
-var SCHEMA_VERSION = 1, APP_VERSION = '1.0';
+var SCHEMA_VERSION = 2, APP_VERSION = '1.2';
 var TABLE_DEFS = [
   { name: 'settings', pk: 'key', cols: [['key', 'text'], ['value', 'text'], ['updated_at', 'ts']] },
   { name: 'ingredients', cols: [['id', 'text'], ['name', 'text'], ['unit', 'text'], ['type', 'text'], ['price', 'num'], ['stock', 'num'], ['supplier', 'text'], ['yield_qty', 'num'], ['shelf_days', 'int'], ['manual_price', 'num'], ['note', 'text'], ['deficit', 'num'], ['sort', 'int'], ['updated_at', 'ts']] },
@@ -400,11 +424,13 @@ var TABLE_DEFS = [
   { name: 'modifier_lines', cols: [['id', 'text'], ['modifier_id', 'text'], ['var_key', 'text'], ['ingredient_id', 'text'], ['qty', 'num'], ['sort', 'int'], ['updated_at', 'ts']] },
   { name: 'bundle_components', cols: [['id', 'text'], ['bundle_id', 'text'], ['menu_id', 'text'], ['var_key', 'text'], ['sort', 'int'], ['updated_at', 'ts']] },
   { name: 'batches', cols: [['id', 'text'], ['ingredient_id', 'text'], ['qty', 'num'], ['remaining', 'num'], ['made_at', 'ts'], ['expires_at', 'ts'], ['updated_at', 'ts']] },
-  { name: 'members', cols: [['id', 'text'], ['name', 'text'], ['phone', 'text'], ['code', 'text'], ['stamps', 'int'], ['used5', 'bool'], ['last_stamp_at', 'ts'], ['last_visit', 'ts'], ['visits', 'int'], ['spend', 'num'], ['referred_by', 'text'], ['pending_referral', 'bool'], ['referral_credited_at', 'ts'], ['consent', 'bool'], ['created_at', 'ts'], ['updated_at', 'ts']] },
-  { name: 'transactions', cols: [['id', 'text'], ['no', 'int'], ['at', 'ts'], ['subtotal', 'num'], ['discount_total', 'num'], ['total', 'num'], ['hpp', 'num'], ['method', 'text'], ['cash', 'num'], ['change_amount', 'num'], ['member_id', 'text'], ['member_name', 'text'], ['stamps_earned', 'int'], ['member_stamps_after', 'int'], ['referral_to', 'text'], ['is_void', 'bool'], ['void_at', 'ts'], ['is_demo', 'bool'], ['updated_at', 'ts']] },
+  { name: 'members', cols: [['id', 'text'], ['name', 'text'], ['phone', 'text'], ['code', 'text'], ['stamps', 'int'], ['used5', 'bool'], ['last_stamp_at', 'ts'], ['last_visit', 'ts'], ['visits', 'int'], ['spend', 'num'], ['referred_by', 'text'], ['pending_referral', 'bool'], ['referral_credited_at', 'ts'], ['consent', 'bool'], ['created_at', 'ts'], ['lifetime_stamps', 'int'], ['cards_completed', 'int'], ['source', 'text'], ['updated_at', 'ts']] },
+  { name: 'member_vouchers', cols: [['id', 'text'], ['member_id', 'text'], ['type', 'text'], ['label', 'text'], ['value', 'num'], ['issued_at', 'ts'], ['expires_at', 'ts'], ['used_at', 'ts'], ['used_tx', 'text'], ['void_at', 'ts'], ['source', 'text'], ['void_reason', 'text'], ['source_tx', 'text'], ['updated_at', 'ts']] },
+  { name: 'transactions', cols: [['id', 'text'], ['no', 'int'], ['at', 'ts'], ['subtotal', 'num'], ['discount_total', 'num'], ['total', 'num'], ['hpp', 'num'], ['method', 'text'], ['cash', 'num'], ['change_amount', 'num'], ['member_id', 'text'], ['member_name', 'text'], ['stamps_earned', 'int'], ['member_stamps_after', 'int'], ['referral_to', 'text'], ['is_void', 'bool'], ['void_at', 'ts'], ['is_demo', 'bool'], ['vouchers_issued', 'text'], ['void_reason', 'text'], ['referral_member_id', 'text'], ['referral_stamps', 'int'], ['updated_at', 'ts']] },
   { name: 'transaction_items', cols: [['id', 'text'], ['transaction_id', 'text'], ['line_no', 'int'], ['menu_id', 'text'], ['name', 'text'], ['category', 'text'], ['item_type', 'text'], ['var_key', 'text'], ['variant_label', 'text'], ['mod_keys', 'text'], ['mod_names', 'text'], ['qty', 'num'], ['unit_price', 'num'], ['unit_hpp', 'num'], ['line_total', 'num'], ['components', 'text'], ['updated_at', 'ts']] },
-  { name: 'transaction_discounts', cols: [['id', 'text'], ['transaction_id', 'text'], ['type', 'text'], ['label', 'text'], ['amount', 'num'], ['updated_at', 'ts']] },
-  { name: 'stock_movements', cols: [['id', 'text'], ['at', 'ts'], ['type', 'text'], ['ingredient_id', 'text'], ['qty', 'num'], ['cost', 'num'], ['ref_id', 'text'], ['note', 'text'], ['updated_at', 'ts']] }
+  { name: 'transaction_discounts', cols: [['id', 'text'], ['transaction_id', 'text'], ['type', 'text'], ['label', 'text'], ['amount', 'num'], ['voucher_id', 'text'], ['voucher_type', 'text'], ['updated_at', 'ts']] },
+  { name: 'stock_movements', cols: [['id', 'text'], ['at', 'ts'], ['type', 'text'], ['ingredient_id', 'text'], ['qty', 'num'], ['cost', 'num'], ['ref_id', 'text'], ['note', 'text'], ['updated_at', 'ts']] },
+  { name: 'cash_entries', cols: [['id', 'text'], ['at', 'ts'], ['kind', 'text'], ['category', 'text'], ['description', 'text'], ['amount', 'num'], ['account', 'text'], ['to_account', 'text'], ['ref_id', 'text'], ['created_at', 'ts'], ['updated_at', 'ts']] }
 ];
 var INDEXES = [
   'CREATE INDEX IF NOT EXISTS ix_tx_at ON transactions (at)',
@@ -413,7 +439,9 @@ var INDEXES = [
   'CREATE INDEX IF NOT EXISTS ix_txd_tx ON transaction_discounts (transaction_id)',
   'CREATE INDEX IF NOT EXISTS ix_mv_ref ON stock_movements (ref_id)',
   'CREATE INDEX IF NOT EXISTS ix_mv_at ON stock_movements (at)',
-  'CREATE INDEX IF NOT EXISTS ix_members_phone ON members (phone)'
+  'CREATE INDEX IF NOT EXISTS ix_members_phone ON members (phone)',
+  'CREATE INDEX IF NOT EXISTS ix_vouchers_member ON member_vouchers (member_id)',
+  'CREATE INDEX IF NOT EXISTS ix_cash_at ON cash_entries (at)'
 ];
 function tdef(name) { for (var i = 0; i < TABLE_DEFS.length; i++) if (TABLE_DEFS[i].name === name) return TABLE_DEFS[i]; return null; }
 function ddl(dialect) {
@@ -455,8 +483,10 @@ function toTables(st) {
   });
   st.batches.forEach(function (b) { T.batches.push({ id: b.id, ingredient_id: b.ing, qty: n0(b.qty), remaining: n0(b.remaining), made_at: sn(b.madeAt), expires_at: sn(b.expiresAt) }); });
   st.members.forEach(function (m) {
-    T.members.push({ id: m.id, name: sv(m.name), phone: sv(m.phone), code: sv(m.code), stamps: n0(m.stamps), used5: bi(m.used5), last_stamp_at: sn(m.lastStampAt), last_visit: sn(m.lastVisit), visits: n0(m.visits), spend: n0(m.spend), referred_by: sn(m.referredBy), pending_referral: bi(m.pendingReferral), referral_credited_at: sn(m.referralCreditedAt), consent: bi(m.consent), created_at: sn(m.createdAt) });
+    T.members.push({ id: m.id, name: sv(m.name), phone: sv(m.phone), code: sv(m.code), stamps: n0(m.stamps), used5: bi(m.used5), last_stamp_at: sn(m.lastStampAt), last_visit: sn(m.lastVisit), visits: n0(m.visits), spend: n0(m.spend), referred_by: sn(m.referredBy), pending_referral: bi(m.pendingReferral), referral_credited_at: sn(m.referralCreditedAt), consent: bi(m.consent), created_at: sn(m.createdAt), lifetime_stamps: n0(m.lifetimeStamps), cards_completed: n0(m.cardsCompleted), source: sv(m.source) });
   });
+  (st.vouchers || []).forEach(function (v) { T.member_vouchers.push({ id: v.id, member_id: v.memberId, type: v.type, label: sv(v.label), value: n0(v.value), issued_at: sn(v.issuedAt), expires_at: sn(v.expiresAt), used_at: sn(v.usedAt), used_tx: sn(v.usedTx), void_at: sn(v.voidAt), source: sv(v.source), void_reason: sn(v.voidReason), source_tx: sn(v.sourceTx) }); });
+  (st.cash || []).forEach(function (c) { T.cash_entries.push({ id: c.id, at: c.at, kind: c.kind, category: sv(c.category), description: sv(c.description), amount: n0(c.amount), account: sv(c.account), to_account: sn(c.toAccount), ref_id: sn(c.refId), created_at: sn(c.createdAt) }); });
   st.logs.forEach(function (l) {
     T.stock_movements.push({ id: l.id, at: l.at, type: l.type === 'batch' ? 'batch_output' : l.type, ingredient_id: l.ing, qty: l.type === 'waste' ? -Math.abs(n0(l.qty)) : n0(l.qty), cost: nn(l.cost), ref_id: null, note: sv(l.note) });
     (l.inputs || []).forEach(function (x, k) { T.stock_movements.push({ id: l.id + ':in' + k, at: l.at, type: 'batch_input', ingredient_id: x.ing, qty: -n0(x.qty), cost: null, ref_id: l.id, note: '' }); });
@@ -464,14 +494,14 @@ function toTables(st) {
   return T;
 }
 function txHeader(t) {
-  return { id: t.id, no: n0(t.no), at: t.at, subtotal: n0(t.subtotal), discount_total: n0(t.discountTotal), total: n0(t.total), hpp: n0(t.hpp), method: sv(t.method), cash: nn(t.cash), change_amount: nn(t.change), member_id: sn(t.memberId), member_name: sv(t.memberName), stamps_earned: n0(t.stampsEarned), member_stamps_after: t.memberStampsAfter == null ? null : n0(t.memberStampsAfter), referral_to: sn(t.referralTo), is_void: bi(t.void), void_at: sn(t.voidAt), is_demo: bi(t.demo) };
+  return { id: t.id, no: n0(t.no), at: t.at, subtotal: n0(t.subtotal), discount_total: n0(t.discountTotal), total: n0(t.total), hpp: n0(t.hpp), method: sv(t.method), cash: nn(t.cash), change_amount: nn(t.change), member_id: sn(t.memberId), member_name: sv(t.memberName), stamps_earned: n0(t.stampsEarned), member_stamps_after: t.memberStampsAfter == null ? null : n0(t.memberStampsAfter), referral_to: sn(t.referralTo), is_void: bi(t.void), void_at: sn(t.voidAt), is_demo: bi(t.demo), vouchers_issued: t.vouchersIssued && t.vouchersIssued.length ? JSON.stringify(t.vouchersIssued) : null, void_reason: sn(t.voidReason), referral_member_id: sn(t.referralMemberId), referral_stamps: t.referralMemberId ? n0(t.referralStamps) : null };
 }
 function txChildren(t) {
   var R = { transaction_items: [], transaction_discounts: [], stock_movements: [] };
   t.items.forEach(function (it, i) {
     R.transaction_items.push({ id: t.id + ':' + i, transaction_id: t.id, line_no: i + 1, menu_id: it.menu, name: sv(it.name), category: sv(it.cat), item_type: it.type || 'item', var_key: sv(it.variant), variant_label: sv(it.variantLabel), mod_keys: JSON.stringify(it.mods || []), mod_names: JSON.stringify(it.modNames || []), qty: n0(it.qty), unit_price: n0(it.unitPrice), unit_hpp: n0(it.unitHpp), line_total: n0(it.lineTotal), components: it.components ? JSON.stringify(it.components) : null });
   });
-  (t.discounts || []).forEach(function (d, i) { R.transaction_discounts.push({ id: t.id + ':d' + i, transaction_id: t.id, type: d.type, label: sv(d.label), amount: n0(d.amount) }); });
+  (t.discounts || []).forEach(function (d, i) { R.transaction_discounts.push({ id: t.id + ':d' + i, transaction_id: t.id, type: d.type, label: sv(d.label), amount: n0(d.amount), voucher_id: sn(d.voucherId), voucher_type: sn(d.vtype) }); });
   Object.keys(t.consumption || {}).forEach(function (k) { R.stock_movements.push({ id: t.id + ':' + k, at: t.at, type: 'sale', ingredient_id: k, qty: -Math.round(t.consumption[k] * 1000) / 1000, cost: null, ref_id: t.id, note: 'Penjualan #' + t.no }); });
   return R;
 }
@@ -480,10 +510,11 @@ function fromTables(T) {
   function rows(n) { return (T[n] || []).slice(); }
   function bySort(a, b) { return n0(a.sort) - n0(b.sort); }
   function group(list, key) { var g = {}; list.forEach(function (r) { (g[r[key]] = g[r[key]] || []).push(r); }); return g; }
-  var st = { version: 1, counter: 0, createdAt: '', settings: seed().settings, ingredients: [], menu: [], batches: [], members: [], transactions: [], logs: [] };
+  var st = { version: 2, counter: 0, createdAt: '', settings: seed().settings, ingredients: [], menu: [], batches: [], members: [], transactions: [], logs: [], vouchers: [], cash: [], _schemaFrom: (T.settings && T.settings.length) ? 1 : SCHEMA_VERSION };
   rows('settings').forEach(function (r) {
     if (r.key === '_counter') st.counter = n0(jparse(r.value, 0));
     else if (r.key === '_created_at') st.createdAt = jparse(r.value, '');
+    else if (r.key === '_schema_version') st._schemaFrom = n0(r.value) || 1;
     else if (r.key.charAt(0) !== '_') st.settings[r.key] = jparse(r.value, st.settings[r.key]);
   });
   var inputs = group(rows('prep_inputs').sort(bySort), 'prep_id');
@@ -502,18 +533,22 @@ function fromTables(T) {
     return m;
   });
   st.batches = rows('batches').sort(function (a, b) { return a.made_at < b.made_at ? -1 : a.made_at > b.made_at ? 1 : 0; }).map(function (r) { return { id: r.id, ing: r.ingredient_id, qty: n0(r.qty), remaining: n0(r.remaining), madeAt: r.made_at, expiresAt: r.expires_at }; });
-  st.members = rows('members').sort(function (a, b) { return (a.created_at || '') < (b.created_at || '') ? -1 : (a.created_at || '') > (b.created_at || '') ? 1 : (a.name < b.name ? -1 : 1); }).map(function (r) { return { id: r.id, name: r.name, phone: r.phone, code: r.code, stamps: n0(r.stamps), used5: !!n0(r.used5), lastStampAt: r.last_stamp_at || null, lastVisit: r.last_visit || null, visits: n0(r.visits), spend: n0(r.spend), createdAt: r.created_at || null, referredBy: r.referred_by || null, pendingReferral: !!n0(r.pending_referral), referralCreditedAt: r.referral_credited_at || null, consent: !!n0(r.consent) }; });
+  st.members = rows('members').sort(function (a, b) { return (a.created_at || '') < (b.created_at || '') ? -1 : (a.created_at || '') > (b.created_at || '') ? 1 : (a.name < b.name ? -1 : 1); }).map(function (r) { return { id: r.id, name: r.name, phone: r.phone, code: r.code, stamps: n0(r.stamps), used5: !!n0(r.used5), lastStampAt: r.last_stamp_at || null, lastVisit: r.last_visit || null, visits: n0(r.visits), spend: n0(r.spend), createdAt: r.created_at || null, referredBy: r.referred_by || null, pendingReferral: !!n0(r.pending_referral), referralCreditedAt: r.referral_credited_at || null, consent: !!n0(r.consent), lifetimeStamps: n0(r.lifetime_stamps), cardsCompleted: n0(r.cards_completed), source: sv(r.source) }; });
+  st.vouchers = rows('member_vouchers').sort(function (a, b) { return (a.issued_at || '') < (b.issued_at || '') ? -1 : 1; }).map(function (r) { return { id: r.id, memberId: r.member_id, type: r.type, label: sv(r.label), value: n0(r.value), issuedAt: r.issued_at, expiresAt: r.expires_at, usedAt: r.used_at || null, usedTx: r.used_tx || null, voidAt: r.void_at || null, source: sv(r.source), voidReason: r.void_reason || null, sourceTx: r.source_tx || null }; });
+  st.cash = rows('cash_entries').sort(function (a, b) { return (a.at || '') < (b.at || '') ? -1 : 1; }).map(function (r) { return { id: r.id, at: r.at, kind: r.kind, category: sv(r.category), description: sv(r.description), amount: n0(r.amount), account: r.account || 'tunai', toAccount: r.to_account || null, refId: r.ref_id || null, createdAt: r.created_at || null }; });
   var mv = rows('stock_movements'), items = group(rows('transaction_items'), 'transaction_id'), discs = group(rows('transaction_discounts'), 'transaction_id');
   var sales = group(mv.filter(function (x) { return x.type === 'sale'; }), 'ref_id'), binputs = group(mv.filter(function (x) { return x.type === 'batch_input'; }), 'ref_id');
   st.transactions = rows('transactions').sort(function (a, b) { return n0(a.no) - n0(b.no); }).map(function (r) {
     var cons = {}; (sales[r.id] || []).forEach(function (x) { cons[x.ingredient_id] = -n0(x.qty); });
     var t = { id: r.id, no: n0(r.no), at: r.at, subtotal: n0(r.subtotal), discountTotal: n0(r.discount_total), total: n0(r.total), hpp: n0(r.hpp), method: r.method, cash: r.cash == null ? null : n0(r.cash), change: r.change_amount == null ? null : n0(r.change_amount), memberId: r.member_id || null, memberName: sv(r.member_name), stampsEarned: n0(r.stamps_earned), consumption: cons,
       items: (items[r.id] || []).sort(function (a, b) { return n0(a.line_no) - n0(b.line_no); }).map(function (x) { return { menu: x.menu_id, name: x.name, cat: x.category, type: x.item_type, variant: sv(x.var_key), variantLabel: sv(x.variant_label), mods: jparse(x.mod_keys, []), modNames: jparse(x.mod_names, []), qty: n0(x.qty), unitPrice: n0(x.unit_price), unitHpp: n0(x.unit_hpp), lineTotal: n0(x.line_total), components: jparse(x.components, null) }; }),
-      discounts: (discs[r.id] || []).sort(function (a, b) { return a.id < b.id ? -1 : 1; }).map(function (d) { return { type: d.type, label: d.label, amount: n0(d.amount) }; }) };
+      discounts: (discs[r.id] || []).sort(function (a, b) { return a.id < b.id ? -1 : 1; }).map(function (d) { var o = { type: d.type, label: d.label, amount: n0(d.amount) }; if (d.voucher_id) { o.voucherId = d.voucher_id; o.vtype = d.voucher_type; } return o; }) };
     if (r.member_stamps_after != null) t.memberStampsAfter = n0(r.member_stamps_after);
     if (r.referral_to) t.referralTo = r.referral_to;
-    if (n0(r.is_void)) { t.void = true; t.voidAt = r.void_at; }
+    if (n0(r.is_void)) { t.void = true; t.voidAt = r.void_at; t.voidReason = r.void_reason || ''; }
+    if (r.referral_member_id) { t.referralMemberId = r.referral_member_id; t.referralStamps = n0(r.referral_stamps); }
     if (n0(r.is_demo)) t.demo = true;
+    if (r.vouchers_issued) t.vouchersIssued = jparse(r.vouchers_issued, []);
     return t;
   });
   st.logs = mv.filter(function (x) { return ['purchase', 'batch_output', 'waste', 'adjust'].indexOf(x.type) >= 0; }).sort(function (a, b) { return a.at < b.at ? -1 : 1; }).map(function (x) {
@@ -522,6 +557,36 @@ function fromTables(T) {
     return l;
   });
   return st;
+}
+
+/* migrasi data versi lama → skema 2 */
+function migrateState(st) {
+  var changed = false, base = seed().settings;
+  st.settings = st.settings || {};
+  Object.keys(base).forEach(function (k) { if (st.settings[k] === undefined) { st.settings[k] = base[k]; changed = true; } });
+  ['vouchers', 'cash', 'logs', 'batches', 'members', 'transactions'].forEach(function (k) { if (!Array.isArray(st[k])) { st[k] = []; changed = true; } });
+  var from = st._schemaFrom || (st.version >= 2 ? 2 : 1);
+  if (from < 2) {
+    changed = true;
+    if (Array.isArray(st.settings.fixedCosts)) {
+      var guess = function (n) { n = String(n || '').toLowerCase(); return /gaji|upah/.test(n) ? 'Gaji & upah' : /sewa/.test(n) ? 'Sewa tempat' : /listrik|gas|air/.test(n) ? 'Listrik, gas & air' : /internet|pulsa|wifi/.test(n) ? 'Internet & pulsa' : 'Lain-lain'; };
+      st.settings.recurringCosts = st.settings.fixedCosts.map(function (c) { return { name: c.name, category: guess(c.name), amount: +c.amount || 0, account: 'bank' }; });
+      delete st.settings.fixedCosts;
+    }
+    var size = +st.settings.cardSize || 10, mid = +st.settings.midRewardAt || 5, now = new Date();
+    st.members.forEach(function (m) {
+      var s = +m.stamps || 0, mk = function (type, label, src, value) { st.vouchers.push({ id: uid('v'), memberId: m.id, type: type, label: label, value: value || 0, issuedAt: now.toISOString(), expiresAt: addDays(now, +st.settings.voucherDays || 30).toISOString(), usedAt: null, usedTx: null, voidAt: null, source: src }); };
+      var full = Math.floor(s / size);
+      for (var i = 0; i < full; i++) mk('free_coffee', '1 kopi regular gratis', 'Pindahan stempel lama');
+      if (!m.used5 && s >= mid) mk('upgrade', 'Upgrade ke Large gratis', 'Pindahan stempel lama');
+      m.stamps = s % size; m.lifetimeStamps = m.lifetimeStamps || s; m.cardsCompleted = m.cardsCompleted || full;
+      if (m.pendingReferral) mk('referral_new', 'Potongan member baru ' + rp(+st.settings.refDiscount || 0), 'Referral', +st.settings.refDiscount || 0);
+    });
+    var have = {}; st.cash.forEach(function (c) { if (c.refId) have[c.refId] = 1; });
+    st.logs.forEach(function (l) { if (l.type === 'purchase' && !have[l.id] && l.cost) st.cash.push({ id: uid('c'), at: l.at, kind: 'purchase', category: 'Belanja bahan', description: l.note || 'Pembelian bahan', amount: l.cost, account: 'tunai', toAccount: null, refId: l.id, createdAt: l.at }); });
+  }
+  st.version = 2; st._schemaFrom = 2;
+  return changed;
 }
 
 var DB = (function () {
@@ -568,8 +633,8 @@ var DB = (function () {
     return true;
   }
   function replaceAll() {
-    snap = {}; snapTx = {};
     chain = chain.then(function () {
+      snap = {}; snapTx = {}; /* reset di dalam antrean, supaya simpanan yang sedang antre tidak bentrok */
       var p = plan(), wipe = TABLE_DEFS.map(function (d) { return { statement: 'DELETE FROM ' + d.name, values: [] }; });
       return adapter.runSet(wipe.concat(p.set)).then(p.commit);
     }).catch(fail);
@@ -583,16 +648,21 @@ var DB = (function () {
   async function init() {
     adapter = await Native.openDb();
     await adapter.exec(ddl('sqlite'));
+    for (var di = 0; di < TABLE_DEFS.length; di++) {
+      var d0 = TABLE_DEFS[di], info = await adapter.query('PRAGMA table_info(' + d0.name + ')'), have = info.map(function (x) { return x.name; });
+      for (var ci = 0; ci < d0.cols.length; ci++) if (have.indexOf(d0.cols[ci][0]) < 0) await adapter.exec('ALTER TABLE ' + d0.name + ' ADD COLUMN ' + d0.cols[ci][0] + ' ' + ({ text: 'TEXT', num: 'REAL', int: 'INTEGER', bool: 'INTEGER', ts: 'TEXT' })[d0.cols[ci][1]]);
+    }
     var c = await adapter.query('SELECT COUNT(*) AS n FROM settings');
     if (!c.length || !n0(c[0].n)) {
       var old = null; try { old = JSON.parse(localStorage.getItem('burpi_pos_v1') || 'null'); } catch (e) {}
-      if (old && old.version && Array.isArray(old.menu)) { S = old; toast('Data dari versi uji coba sebelumnya dipindahkan ke database.'); }
+      if (old && old.version && Array.isArray(old.menu)) { S = old; migrateState(S); toast('Data dari versi uji coba sebelumnya dipindahkan ke database.'); }
       else { S = seed(); genDemo(); firstRun = true; }
       await replaceAll();
       return;
     }
     S = fromTables(await readAll());
-    plan().commit();
+    if (migrateState(S)) { await replaceAll(); toast('Database diperbarui ke versi baru.'); }
+    else plan().commit();
   }
   return {
     init: init, save: save, replaceAll: replaceAll,
@@ -684,7 +754,7 @@ async function importFile(file) {
 }
 
 var ui = {
-  page: 'kasir', cat: 'Semua', menuQ: '', cart: [], member: null, rewards: { r5: false, r10: false },
+  page: 'kasir', cat: 'Semua', menuQ: '', cart: [], member: null, vouchers: [], fperiod: 'month', finTab: 'lr', cashCount: '',
   wa: '', reg: null, lookupMsg: '', showCart: false,
   modal: null, draft: null, target: 40,
   menuTab: 'menu', stokTab: 'bahan', period: 'today', from: '', to: '',
@@ -804,33 +874,236 @@ function buildTx(lines, discounts, method, mem, at) {
     method: method, cash: null, change: null, memberId: mem ? mem.id : null, memberName: mem ? mem.name : '', stampsEarned: mem && total >= S.settings.stampMin ? 1 : 0, consumption: cons };
 }
 function currentMember() { return ui.member ? S.members.filter(function (m) { return m.id === ui.member; })[0] || null : null; }
+function memberById(id) { return S.members.filter(function (m) { return m.id === id; })[0] || null; }
+/* kartu stempel berulang + dompet hadiah (voucher) */
+var VTYPES = {
+  upgrade: { label: 'Upgrade ke Large gratis', short: 'Upgrade L' },
+  free_coffee: { label: '1 kopi regular gratis', short: 'Kopi gratis' },
+  referral_new: { label: 'Potongan member baru', short: 'Potongan baru' },
+  discount: { label: 'Potongan harga', short: 'Potongan' }
+};
+function cardSize() { return Math.max(2, Math.round(+S.settings.cardSize || 10)); }
+function rewardLadder() {
+  var l = [], mid = Math.round(+S.settings.midRewardAt || 0);
+  if (mid > 0 && mid < cardSize()) l.push({ at: mid, type: 'upgrade' });
+  l.push({ at: cardSize(), type: 'free_coffee' });
+  return l;
+}
+function issueVoucher(mem, type, source, value, atIso) {
+  var at = atIso ? new Date(atIso) : new Date();
+  var v = { id: uid('v'), memberId: mem.id, type: type, label: VTYPES[type] ? VTYPES[type].label + (value ? ' ' + rp(value) : '') : type, value: +value || 0, issuedAt: at.toISOString(), expiresAt: addDays(at, +S.settings.voucherDays || 30).toISOString(), usedAt: null, usedTx: null, voidAt: null, source: source || '' };
+  S.vouchers.push(v);
+  return v;
+}
+function voucherActive(v, now) { return !v.usedAt && !v.voidAt && new Date(v.expiresAt) > (now || new Date()); }
+function txById(id) { return S.transactions.filter(function (x) { return x.id === id; })[0] || null; }
+function voucherStatus(v) {
+  if (v.usedAt) { var ut = txById(v.usedTx); return 'Dipakai' + (ut ? ' di #' + pad4(ut.no) : '') + ' · ' + fmtDate(v.usedAt); }
+  if (v.voidAt) return 'Dihapus · ' + fmtDate(v.voidAt) + (v.voidReason ? ' · ' + v.voidReason : '');
+  if (new Date(v.expiresAt) <= new Date()) return 'Hangus ' + fmtDate(v.expiresAt);
+  return 'Aktif s.d. ' + fmtDate(v.expiresAt);
+}
+function memberVouchers(m, all) {
+  return S.vouchers.filter(function (v) { return v.memberId === m.id && (all || voucherActive(v)); })
+    .sort(function (a, b) { return all ? new Date(b.issuedAt) - new Date(a.issuedAt) : new Date(a.expiresAt) - new Date(b.expiresAt); });
+}
+function addStamps(mem, n, atIso) {
+  var issued = [];
+  for (var i = 0; i < n; i++) {
+    mem.stamps = (mem.stamps || 0) + 1; mem.lifetimeStamps = (mem.lifetimeStamps || 0) + 1;
+    rewardLadder().forEach(function (r) { if (mem.stamps === r.at) issued.push(issueVoucher(mem, r.type, 'Stempel ke-' + r.at, 0, atIso)); });
+    if (mem.stamps >= cardSize()) { mem.stamps = 0; mem.cardsCompleted = (mem.cardsCompleted || 0) + 1; }
+  }
+  if (n > 0) mem.lastStampAt = atIso || new Date().toISOString();
+  return issued;
+}
+function removeStamps(mem, n) {
+  for (var i = 0; i < n; i++) {
+    if (mem.stamps > 0) mem.stamps--;
+    else if ((mem.cardsCompleted || 0) > 0) { mem.cardsCompleted--; mem.stamps = cardSize() - 1; }
+    mem.lifetimeStamps = Math.max(0, (mem.lifetimeStamps || 0) - 1);
+  }
+}
+function restock(id, q) {
+  var i = ing(id); if (!i || !q) return;
+  if (i.type !== 'prep') { i.stock = (+i.stock || 0) + q; return; }
+  var left = q;
+  if ((i.deficit || 0) > 0) { var d = Math.min(i.deficit, left); i.deficit -= d; left -= d; }
+  if (left > 0.0001) {
+    var bs = S.batches.filter(function (b) { return b.ing === id; }).sort(function (a, b) { return new Date(b.madeAt) - new Date(a.madeAt); });
+    if (bs.length) bs[0].remaining += left; else i.deficit = (i.deficit || 0) - left;
+  }
+}
+function voidTag(t) { return 'Transaksi #' + pad4(t.no) + ' dibatalkan'; }
+/* hadiah dari transaksi ini yang sudah terpakai di transaksi lain (tidak bisa ditarik) */
+function txIssuedUsed(t) { return S.vouchers.filter(function (v) { return v.sourceTx === t.id && v.usedAt && v.usedTx !== t.id; }); }
+function voidTx(t, reason) {
+  var now = new Date().toISOString();
+  for (var id in t.consumption) restock(id, t.consumption[id]);
+  var mem = memberById(t.memberId);
+  t.discounts.forEach(function (d) {
+    if (!d.voucherId) return;
+    var v = S.vouchers.filter(function (x) { return x.id === d.voucherId; })[0];
+    if (v && v.usedTx === t.id) { v.usedAt = null; v.usedTx = null; }
+  });
+  if (mem) {
+    if (t.stampsEarned) removeStamps(mem, t.stampsEarned);
+    mem.visits = Math.max(0, (mem.visits || 0) - 1); mem.spend = Math.max(0, (mem.spend || 0) - t.total);
+  }
+  if (t.referralMemberId) {
+    var ref = memberById(t.referralMemberId); if (ref) removeStamps(ref, t.referralStamps || 0);
+    if (mem) { mem.pendingReferral = true; mem.referralCreditedAt = null; }
+  }
+  S.vouchers.forEach(function (v) { if (v.sourceTx === t.id && !v.usedAt && !v.voidAt) { v.voidAt = now; v.voidReason = voidTag(t); } });
+  t.void = true; t.voidAt = now; t.voidReason = reason || '';
+}
+function unvoidTx(t) {
+  var notes = [];
+  for (var id in t.consumption) deduct(id, t.consumption[id]);
+  var mem = memberById(t.memberId);
+  t.discounts.forEach(function (d) {
+    if (!d.voucherId) return;
+    var v = S.vouchers.filter(function (x) { return x.id === d.voucherId; })[0];
+    if (!v) return;
+    if (v.usedAt && v.usedTx !== t.id) { var o = txById(v.usedTx); notes.push(v.label + ' sudah dipakai lagi di #' + (o ? pad4(o.no) : '?')); return; }
+    v.usedAt = t.at; v.usedTx = t.id; v.voidAt = null; v.voidReason = null;
+  });
+  function regrant(m, n) {
+    var issued = addStamps(m, n, new Date().toISOString());
+    issued.forEach(function (nv) {
+      var old = S.vouchers.filter(function (x) { return x.sourceTx === t.id && x.memberId === m.id && x.type === nv.type && x.voidAt && x.voidReason === voidTag(t); })[0];
+      if (old) { old.voidAt = null; old.voidReason = null; S.vouchers.splice(S.vouchers.indexOf(nv), 1); }
+      else nv.sourceTx = t.id;
+    });
+  }
+  if (mem) {
+    if (t.stampsEarned) regrant(mem, t.stampsEarned);
+    mem.visits = (mem.visits || 0) + 1; mem.spend = (mem.spend || 0) + t.total;
+  }
+  if (t.referralMemberId) {
+    var ref = memberById(t.referralMemberId); if (ref) regrant(ref, t.referralStamps || 0);
+    if (mem) { mem.pendingReferral = false; mem.referralCreditedAt = t.at; }
+  }
+  t.void = false; t.voidAt = null; t.voidReason = null;
+  return notes;
+}
+function pinHash(p) { var h = 5381, x = 'burpi:' + p; for (var i = 0; i < x.length; i++) h = (Math.imul(h, 33) ^ x.charCodeAt(i)) >>> 0; return 'h' + h.toString(36); }
+var pinUntil = 0;
+/* opt: { title, text, yes, danger, reasons: [..] (wajib pilih alasan), create: true (buat PIN baru), fn: function (reason) } */
+function withPin(opt) {
+  var create = opt.create || !S.settings.ownerPin;
+  ui.modal = { type: 'pin', o: opt, create: create, skip: !create && !opt.always && Date.now() < pinUntil, pin: '', pin2: '', reason: '', other: '', err: '', back: opt.back || null };
+  if (ui.modal.skip && !opt.reasons && !opt.text) { ui.modal = opt.back || null; opt.fn(''); return; }
+  renderModal();
+  setTimeout(function () { var el = document.getElementById('pin-in') || document.getElementById('pin-other'); if (el) el.focus(); }, 30);
+}
+function modalPin() {
+  var m = ui.modal, o = m.o, reasons = o.reasons || [];
+  return '<div class="modal" role="dialog" aria-modal="true" aria-label="' + esc(o.title) + '"><div class="modal-head"><h2>' + esc(o.title) + '</h2><button class="icon-btn" data-act="pin-cancel" aria-label="Tutup">×</button></div><div class="modal-body">' +
+    (o.text ? '<div style="line-height:1.5">' + o.text + '</div>' : '') +
+    (reasons.length ? '<div class="field"><span class="lbl">Alasan</span><div class="row wrap" style="gap:6px">' + reasons.concat(['Lainnya']).map(function (x) { return '<button class="chip" data-act="pin-reason" data-v="' + esc(x) + '" aria-pressed="' + (m.reason === x) + '">' + esc(x) + '</button>'; }).join('') + '</div>' +
+      (m.reason === 'Lainnya' ? '<input id="pin-other" class="input" data-pin="other" value="' + esc(m.other) + '" placeholder="Tulis alasannya">' : '') + '</div>' : '') +
+    (m.skip ? '' : m.create ?
+      '<div class="small muted">' + (o.create ? 'Buat PIN baru.' : 'Belum ada PIN pemilik. Buat sekarang. PIN ini dipakai untuk membatalkan transaksi, menghapus atau memulihkan hadiah, dan mengubah stempel.') + ' Gunakan 4–6 angka dan jangan dibagikan ke kasir.</div>' +
+      '<div class="grid g2"><div class="field"><label for="pin-in">PIN baru</label><input id="pin-in" class="input" type="password" inputmode="numeric" maxlength="6" autocomplete="off" data-pin="pin" value="' + esc(m.pin) + '"></div><div class="field"><label for="pin-in2">Ulangi PIN</label><input id="pin-in2" class="input" type="password" inputmode="numeric" maxlength="6" autocomplete="off" data-pin="pin2" value="' + esc(m.pin2) + '"></div></div>' :
+      '<div class="field"><label for="pin-in">PIN pemilik</label><input id="pin-in" class="input" type="password" inputmode="numeric" maxlength="6" autocomplete="off" data-pin="pin" value="' + esc(m.pin) + '" style="font-size:22px;letter-spacing:6px;max-width:220px"></div>' + (S.settings.pinRecovery ? '<button class="small" style="background:none;border:none;color:var(--blue);padding:0;align-self:flex-start" data-act="pin-forgot">Lupa PIN?</button>' : '')) +
+    (m.err ? '<div class="small" style="color:var(--bad)">' + esc(m.err) + '</div>' : '') + '</div>' +
+    '<div class="modal-foot"><span class="grow"></span><button class="btn btn-ghost" data-act="pin-cancel">Batal</button><button class="btn ' + (o.danger ? 'btn-danger' : 'btn-primary') + '" data-act="pin-ok">' + esc(o.yes || 'Lanjut') + '</button></div></div>';
+}
+function pinOk() {
+  var m = ui.modal, o = m.o, reason = '';
+  if (o.reasons) {
+    reason = m.reason === 'Lainnya' ? m.other.trim() : m.reason;
+    if (!reason) { m.err = 'Pilih atau tulis alasannya.'; renderModal(); return; }
+  }
+  if (!m.skip) {
+    if (m.create) {
+      if (!/^\d{4,6}$/.test(m.pin)) { m.err = 'PIN harus 4–6 angka.'; renderModal(); return; }
+      if (m.pin !== m.pin2) { m.err = 'PIN tidak sama. Ulangi.'; renderModal(); return; }
+      S.settings.ownerPin = pinHash(m.pin);
+      var abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', code = '';
+      for (var ci = 0; ci < 8; ci++) code += abc.charAt(Math.floor(Math.random() * abc.length));
+      code = code.slice(0, 4) + '-' + code.slice(4);
+      S.settings.pinRecovery = pinHash(code); DB.save(); newRecovery = code;
+    } else if (pinHash(m.pin) !== S.settings.ownerPin) { m.err = 'PIN salah.'; m.pin = ''; renderModal(); return; }
+    pinUntil = Date.now() + 2 * 60 * 1000;
+  }
+  ui.modal = m.back || null;
+  o.fn(reason);
+  if (newRecovery) { ui.modal = { type: 'pincode', code: newRecovery, back: ui.modal }; newRecovery = ''; renderModal(); }
+}
+var newRecovery = '';
+function modalPinCode() {
+  return '<div class="modal" role="alertdialog" aria-modal="true" aria-label="Kode pemulihan PIN"><div class="modal-head"><h2>PIN tersimpan</h2></div><div class="modal-body">' +
+    '<div>Ini <b>kode pemulihan</b> kalau suatu saat lupa PIN. Tulis di kertas atau simpan di catatan HP pemilik. Kode ini hanya ditampilkan sekali.</div>' +
+    '<div style="font-size:28px;font-weight:700;letter-spacing:4px;text-align:center;padding:14px;border:2px dashed var(--line);border-radius:12px">' + esc(ui.modal.code) + '</div></div>' +
+    '<div class="modal-foot"><span class="grow"></span><button class="btn btn-primary" data-act="pincode-done">Sudah saya catat</button></div></div>';
+}
+function modalPinForgot() {
+  var m = ui.modal;
+  return '<div class="modal" role="dialog" aria-modal="true" aria-label="Lupa PIN"><div class="modal-head"><h2>Lupa PIN</h2><button class="icon-btn" data-act="pin-cancel" aria-label="Tutup">×</button></div><div class="modal-body">' +
+    '<div class="small muted">Masukkan kode pemulihan yang muncul saat PIN dibuat (format XXXX-XXXX).</div>' +
+    '<div class="field"><label for="rec-in">Kode pemulihan</label><input id="rec-in" class="input" data-pin="rec" autocomplete="off" style="text-transform:uppercase;max-width:240px" value="' + esc(m.rec || '') + '"></div>' +
+    (m.err ? '<div class="small" style="color:var(--bad)">' + esc(m.err) + '</div>' : '') + '</div>' +
+    '<div class="modal-foot"><span class="grow"></span><button class="btn btn-ghost" data-act="pin-cancel">Batal</button><button class="btn btn-primary" data-act="pin-recover">Buat PIN baru</button></div></div>';
+}
+function nextReward(stamps) {
+  var l = rewardLadder();
+  for (var i = 0; i < l.length; i++) if (stamps < l[i].at) return { left: l[i].at - stamps, label: VTYPES[l[i].type].label };
+  return null;
+}
 function checkExpiry(m) {
-  if (m && m.stamps > 0 && m.lastStampAt && daysBetween(m.lastStampAt, new Date()) > S.settings.stampExpiryDays) { m.stamps = 0; m.used5 = false; DB.save(); return true; }
+  if (m && m.stamps > 0 && m.lastStampAt && daysBetween(m.lastStampAt, new Date()) > S.settings.stampExpiryDays) { m.stamps = 0; DB.save(); return true; }
   return false;
 }
-function rewardsAvail(m) { return { r5: !!m && m.stamps >= 5 && !m.used5, r10: !!m && m.stamps >= 10 }; }
+function findReferrer(q) {
+  q = String(q || '').trim(); if (!q) return null;
+  var up = q.toUpperCase(), byCode = S.members.filter(function (m) { return m.code === up; })[0];
+  if (byCode) return byCode;
+  var ph = normPhone(q);
+  if (ph.length >= 9) return S.members.filter(function (m) { return normPhone(m.phone) === ph; })[0] || null;
+  var byName = S.members.filter(function (m) { return m.name.toLowerCase() === q.toLowerCase(); });
+  return byName.length === 1 ? byName[0] : null;
+}
 function cartLines() { return ui.cart.map(function (c) { var m = menuById(c.menu); return m ? { c: c, m: m, variant: c.variant, mods: c.mods, qty: c.qty } : null; }).filter(Boolean); }
+function pickUnit(units, ok, score) {
+  var best = null;
+  units.forEach(function (x) { if (x.used || !ok(x)) return; if (!best || score(x) > score(best)) best = x; });
+  if (best) best.used = true;
+  return best;
+}
+function applyVouchers(lines, mem, subtotal) {
+  var discounts = [], issues = {}, units = [], remaining = subtotal;
+  lines.forEach(function (l) { for (var q = 0; q < l.qty; q++) units.push({ l: l, used: false }); });
+  (ui.vouchers || []).forEach(function (vid) {
+    var v = S.vouchers.filter(function (x) { return x.id === vid; })[0];
+    if (!v || v.memberId !== mem.id || !voucherActive(v)) return;
+    var amt = 0, label = v.label, u;
+    if (v.type === 'upgrade') {
+      u = pickUnit(units, function (x) { return x.l.m.cat === 'Kopi' && x.l.variant === 'L' && x.l.m.variants.some(function (z) { return z.key === 'R'; }); }, function (x) { return priceOf(x.l.m, 'L', []) - priceOf(x.l.m, 'R', []); });
+      if (!u) { issues[vid] = 'Tambahkan kopi ukuran Large'; return; }
+      amt = Math.max(0, priceOf(u.l.m, 'L', []) - priceOf(u.l.m, 'R', [])); label += ' (' + u.l.m.name + ')';
+    } else if (v.type === 'free_coffee') {
+      u = pickUnit(units, function (x) { return x.l.m.cat === 'Kopi' && x.l.variant === 'R'; }, function (x) { return x.l.price; });
+      if (!u) { issues[vid] = 'Tambahkan kopi ukuran Regular'; return; }
+      amt = u.l.price; label += ' (' + u.l.m.name + ')';
+    } else {
+      if (v.type === 'referral_new' && subtotal < S.settings.stampMin) { issues[vid] = 'Min. belanja ' + rp(S.settings.stampMin); return; }
+      amt = +v.value || 0;
+    }
+    amt = Math.min(amt, remaining);
+    if (amt <= 0) { issues[vid] = 'Total sudah Rp0'; return; }
+    remaining -= amt;
+    discounts.push({ type: 'voucher', vtype: v.type, voucherId: v.id, label: label, amount: amt });
+  });
+  return { discounts: discounts, issues: issues };
+}
 function cartCalc() {
-  var lines = cartLines(), mem = currentMember(), discounts = [];
-  var subtotal = 0;
+  var lines = cartLines(), mem = currentMember(), subtotal = 0, ap = { discounts: [], issues: {} };
   lines.forEach(function (l) { l.price = priceOf(l.m, l.variant, l.mods); l.hpp = hppOf(l.m, l.variant, l.mods); subtotal += l.price * l.qty; });
-  if (mem) {
-    var av = rewardsAvail(mem);
-    if (ui.rewards.r5 && av.r5) {
-      var L = lines.filter(function (l) { return l.m.cat === 'Kopi' && l.variant === 'L'; })[0];
-      if (L) { var vr = variantOf(L.m, 'R'), vl = variantOf(L.m, 'L'); discounts.push({ type: 'reward5', label: 'Hadiah stempel 5: upgrade ' + L.m.name + ' ke Large', amount: Math.max(0, (+vl.price) - (+vr.price)) }); }
-    }
-    if (ui.rewards.r10 && av.r10) {
-      var R = lines.filter(function (l) { return l.m.cat === 'Kopi' && l.variant === 'R'; });
-      if (R.length) { var best = R.reduce(function (a, b) { return a.price >= b.price ? a : b; }); discounts.push({ type: 'reward10', label: 'Hadiah stempel 10: ' + best.m.name + ' gratis', amount: best.price }); }
-    }
-    if (mem.pendingReferral && subtotal >= S.settings.stampMin) {
-      var rm = S.members.filter(function (x) { return x.id === mem.referredBy; })[0];
-      discounts.push({ type: 'referral', label: 'Referral dari ' + (rm ? rm.name : 'teman'), amount: Math.min(+S.settings.refDiscount || 0, subtotal) });
-    }
-  }
-  var t = buildTx(lines, discounts, 'qris', mem, new Date());
-  t.lines = lines;
+  if (mem) ap = applyVouchers(lines, mem, subtotal);
+  var t = buildTx(lines, ap.discounts, 'qris', mem, new Date());
+  t.lines = lines; t.voucherIssues = ap.issues;
   return t;
 }
 function addToCart(id, v) {
@@ -839,7 +1112,7 @@ function addToCart(id, v) {
 }
 function completeSale(method, cash) {
   var t = cartCalc(); if (!t.items.length) return;
-  delete t.lines;
+  delete t.lines; delete t.voucherIssues;
   var mem = currentMember();
   S.counter = (S.counter || 0) + 1; t.no = S.counter;
   if (method === 'tunai') { t.cash = cash; t.change = Math.max(0, cash - t.total); }
@@ -847,25 +1120,35 @@ function completeSale(method, cash) {
   for (var id in t.consumption) deduct(id, t.consumption[id]);
   if (mem) {
     checkExpiry(mem);
-    t.discounts.forEach(function (d) { if (d.type === 'reward5') mem.used5 = true; if (d.type === 'reward10') { mem.stamps = Math.max(0, mem.stamps - 10); mem.used5 = false; } });
-    if (t.stampsEarned) { mem.stamps += 1; mem.lastStampAt = t.at; }
+    var refUsed = false;
+    t.discounts.forEach(function (d) {
+      if (!d.voucherId) return;
+      var v = S.vouchers.filter(function (x) { return x.id === d.voucherId; })[0];
+      if (v) { v.usedAt = t.at; v.usedTx = t.id; }
+      if (d.vtype === 'referral_new') refUsed = true;
+    });
+    var issued = t.stampsEarned ? addStamps(mem, 1, t.at) : [];
+    issued.forEach(function (v) { v.sourceTx = t.id; });
     mem.lastVisit = t.at; mem.visits = (mem.visits || 0) + 1; mem.spend = (mem.spend || 0) + t.total;
-    if (t.discounts.some(function (d) { return d.type === 'referral'; })) {
-      mem.pendingReferral = false;
-      var ref = S.members.filter(function (x) { return x.id === mem.referredBy; })[0];
-      if (ref) { ref.stamps += +S.settings.refBonus || 0; ref.lastStampAt = t.at; mem.referralCreditedAt = t.at; t.referralTo = ref.name; }
+    if (refUsed && mem.referredBy) {
+      mem.pendingReferral = false; mem.referralCreditedAt = t.at;
+      var ref = memberById(mem.referredBy);
+      if (ref) { addStamps(ref, +S.settings.refBonus || 0, t.at).forEach(function (v) { v.sourceTx = t.id; }); t.referralTo = ref.name; t.referralMemberId = ref.id; t.referralStamps = +S.settings.refBonus || 0; }
     }
     t.memberStampsAfter = mem.stamps;
+    t.vouchersIssued = issued.map(function (v) { return v.label; });
   }
   S.transactions.push(t);
   DB.save();
-  ui.cart = []; ui.rewards = { r5: false, r10: false }; ui.member = null; ui.reg = null; ui.wa = ''; ui.lookupMsg = ''; ui.showCart = false;
+  ui.cart = []; ui.vouchers = []; ui.member = null; ui.reg = null; ui.wa = ''; ui.lookupMsg = ''; ui.showCart = false;
   ui.modal = { type: 'receipt', tx: t.id, fresh: true };
   render();
+  var pr = S.settings.printer || {};
+  if (pr.mode && pr.mode !== 'none' && pr.autoPrint) setTimeout(function () { printReceipt(t); }, 350);
 }
 function referralCountThisMonth(refId) {
   var ym = dkey(new Date()).slice(0, 7);
-  return S.members.filter(function (x) { return x.referredBy === refId && (x.pendingReferral || (x.referralCreditedAt && dkey(x.referralCreditedAt).slice(0, 7) === ym)); }).length;
+  return S.members.filter(function (x) { return x.referredBy === refId && x.createdAt && dkey(x.createdAt).slice(0, 7) === ym; }).length;
 }
 function receiptText(t) {
   var L = [];
@@ -876,15 +1159,16 @@ function receiptText(t) {
   t.discounts.forEach(function (d) { L.push(d.label + '  -' + nk(d.amount)); });
   L.push('*Total: ' + rp(t.total) + '*');
   if (t.method === 'tunai' && t.cash) L.push('Tunai ' + rp(t.cash) + ' · Kembali ' + rp(t.change));
-  var mem = S.members.filter(function (m) { return m.id === t.memberId; })[0];
+  var mem = memberById(t.memberId);
   if (mem) {
+    var s = t.memberStampsAfter != null ? t.memberStampsAfter : mem.stamps, nx = nextReward(s);
     L.push('');
-    L.push('Stempel kamu: ' + (t.memberStampsAfter != null ? t.memberStampsAfter : mem.stamps) + '/10');
-    var s = t.memberStampsAfter != null ? t.memberStampsAfter : mem.stamps;
-    if (s < 10) L.push((10 - s) + ' kunjungan lagi dapat kopi regular gratis.');
-    else L.push('Kamu sudah bisa tukar 1 kopi regular gratis!');
-    L.push('Berlaku sampai ' + fmtDate(addDays(t.at, S.settings.stampExpiryDays)) + '.');
-    L.push('Ajak teman pakai kode *' + mem.code + '*: teman hemat ' + rp(S.settings.refDiscount) + ', kamu dapat +' + S.settings.refBonus + ' stempel.');
+    L.push('Kartu stempel kamu: ' + s + '/' + cardSize());
+    if (t.vouchersIssued && t.vouchersIssued.length) L.push('Hadiah baru: ' + t.vouchersIssued.join(', ') + '!');
+    var act = memberVouchers(mem);
+    if (act.length) L.push('Hadiah aktif: ' + act.map(function (v) { return v.label + ' (s.d. ' + fmtDate(v.expiresAt) + ')'; }).join('; '));
+    if (nx) L.push(nx.left + ' stempel lagi: ' + nx.label + '.');
+    L.push('Ajak teman: cukup sebut nomor HP kamu atau kode *' + mem.code + '* saat daftar. Teman hemat ' + rp(S.settings.refDiscount) + ', kamu dapat +' + S.settings.refBonus + ' stempel.');
   }
   L.push('');
   L.push(S.settings.tagline);
@@ -902,9 +1186,9 @@ function keepFocus(fn) {
 }
 function render() {
   keepFocus(function () {
-    var pages = { kasir: pageKasir, member: pageMember, menu: pageMenu, stok: pageStok, laporan: pageLaporan, set: pageSet };
+    var pages = { kasir: pageKasir, member: pageMember, menu: pageMenu, stok: pageStok, laporan: pageLaporan, keu: pageKeu, set: pageSet };
     var nAlert = alerts().length;
-    var nav = [['kasir', 'Kasir'], ['member', 'Member'], ['menu', 'Menu & HPP'], ['stok', 'Stok'], ['laporan', 'Laporan'], ['set', 'Pengaturan']].map(function (n) {
+    var nav = [['kasir', 'Kasir'], ['member', 'Member'], ['menu', 'Menu & HPP'], ['stok', 'Stok'], ['laporan', 'Laporan'], ['keu', 'Keuangan'], ['set', 'Pengaturan']].map(function (n) {
       return '<button data-act="nav" data-page="' + n[0] + '"' + (ui.page === n[0] ? ' aria-current="page"' : '') + '>' + icon(n[0]) + esc(n[1]) + (n[0] === 'stok' && nAlert ? '<span class="badge" aria-label="' + nAlert + ' peringatan">' + nAlert + '</span>' : '') + '</button>';
     }).join('');
     app.innerHTML = '<div class="app"><nav class="nav" aria-label="Navigasi utama"><div class="brand">' + esc(S.settings.storeName) + '</div>' + nav + '</nav><main class="main" id="main">' + pages[ui.page]() + '</main></div>';
@@ -966,28 +1250,34 @@ function menuCard(m) {
     (S.settings.showProfit ? '<span class="tag ' + hppClass(h, p) + '">HPP ' + pct(h, p) + '</span>' : '') + '</div><div class="btns">' + btns + '</div></div>';
 }
 function stampBar(n, plus) {
-  var s = ''; for (var i = 1; i <= 10; i++) s += '<span class="' + (i <= n ? 'on' : (plus && i === n + 1 ? 'next' : '')) + '"></span>';
-  return '<div class="stampbar" role="img" aria-label="' + Math.min(n, 10) + ' dari 10 stempel">' + s + '</div>';
+  var size = cardSize(), marks = {}; rewardLadder().forEach(function (r) { marks[r.at] = 1; });
+  var s = ''; for (var i = 1; i <= size; i++) s += '<span class="' + (i <= n ? 'on' : (plus && i === n + 1 ? 'next' : '')) + (marks[i] ? ' mark' : '') + '"></span>';
+  return '<div class="stampbar" role="img" aria-label="' + Math.min(n, size) + ' dari ' + size + ' stempel">' + s + '</div>';
 }
 function memberBox(t) {
   var mem = currentMember();
   if (mem) {
-    var av = rewardsAvail(mem), earn = t.total >= S.settings.stampMin;
-    var hasL = t.lines.some(function (l) { return l.m.cat === 'Kopi' && l.variant === 'L'; });
-    var hasR = t.lines.some(function (l) { return l.m.cat === 'Kopi' && l.variant === 'R'; });
-    var rw = '';
-    if (av.r5) rw += '<button class="chip" data-act="reward" data-r="r5" aria-pressed="' + ui.rewards.r5 + '"' + (hasL ? '' : ' disabled title="Tambahkan kopi Large dulu"') + '>Pakai: upgrade Large gratis</button>';
-    if (av.r10) rw += '<button class="chip" data-act="reward" data-r="r10" aria-pressed="' + ui.rewards.r10 + '"' + (hasR ? '' : ' disabled title="Tambahkan kopi Regular dulu"') + '>Pakai: kopi regular gratis</button>';
-    var note = mem.pendingReferral ? 'Member baru lewat referral: potongan ' + rp(S.settings.refDiscount) + ' (min. belanja ' + rp(S.settings.stampMin) + ').' :
-      (earn ? 'Transaksi ini +1 stempel → ' + (mem.stamps - (t.discounts.some(function (d) { return d.type === 'reward10'; }) ? 10 : 0) + 1) + '/10.' : 'Belanja min. ' + rp(S.settings.stampMin) + ' untuk dapat stempel.');
+    var earn = t.total >= S.settings.stampMin, after = mem.stamps + 1, hit = rewardLadder().filter(function (r) { return r.at === after; })[0];
+    var note = !earn ? 'Belanja min. ' + rp(S.settings.stampMin) + ' untuk dapat stempel.' :
+      hit ? 'Transaksi ini +1 stempel → dapat hadiah ' + VTYPES[hit.type].label.toLowerCase() + (after >= cardSize() ? ', lalu mulai kartu baru.' : '.') :
+      'Transaksi ini +1 stempel → ' + after + '/' + cardSize() + '.';
+    var vs = memberVouchers(mem), sel = ui.vouchers || [];
+    var chips = vs.map(function (v) {
+      var on = sel.indexOf(v.id) >= 0, issue = on && t.voucherIssues[v.id];
+      return '<div class="col" style="gap:2px"><button class="chip" style="height:auto;min-height:40px;padding:6px 12px;text-align:left;display:flex;justify-content:space-between;gap:10px;width:100%" data-act="voucher" data-id="' + v.id + '" aria-pressed="' + on + '"><span>' + esc(v.label) + ' <span style="opacity:.75">· s.d. ' + esc(fmtDate(v.expiresAt)) + '</span></span><b style="white-space:nowrap">' + (on ? '✓ Dipakai' : 'Pakai') + '</b></button>' +
+        (issue ? '<span class="small" style="color:var(--bad)">' + esc(issue) + '</span>' : on ? '<span class="small muted">Salah pilih? Ketuk lagi untuk batal pakai.</span>' : '') + '</div>';
+    }).join('');
     return '<div class="member-box"><div class="row between"><div class="col" style="gap:1px"><div class="bold">' + esc(mem.name) + ' · Member</div><div class="small muted">' + esc(maskPhone(mem.phone)) + ' · kode ' + esc(mem.code) + '</div></div>' +
-      '<div class="col right" style="gap:2px"><span class="small bold" style="color:var(--blue)">' + mem.stamps + '/10 stempel</span><button class="small" style="background:none;border:none;color:var(--blue);padding:4px 0" data-act="detach">Lepas</button></div></div>' +
-      stampBar(mem.stamps, earn) + '<div class="small muted">' + esc(note) + '</div>' + (rw ? '<div class="row wrap">' + rw + '</div>' : '') + '</div>';
+      '<div class="col right" style="gap:2px"><span class="small bold" style="color:var(--blue)">Kartu ' + mem.stamps + '/' + cardSize() + '</span><button class="small" style="background:none;border:none;color:var(--blue);padding:4px 0" data-act="detach">Lepas</button></div></div>' +
+      stampBar(mem.stamps, earn) + '<div class="small muted">' + esc(note) + '</div>' +
+      (vs.length ? '<div class="small bold">Hadiah aktif (' + vs.length + ') · ketuk “Pakai” untuk dipakai di transaksi ini</div><div class="col" style="gap:6px">' + chips + '</div>' : '') + '</div>';
   }
   if (ui.reg) {
+    var srcs = (S.settings.sources || []).map(function (x) { return '<button class="chip" data-act="reg-source" data-v="' + esc(x) + '" aria-pressed="' + (ui.reg.source === x) + '">' + esc(x) + '</button>'; }).join('');
     return '<div class="member-box"><div class="bold">Daftarkan member baru</div><div class="small muted">' + esc(ui.reg.phone) + ' belum terdaftar.</div>' +
       '<div class="field"><label for="reg-name">Nama</label><input id="reg-name" class="input" data-in="reg-name" value="' + esc(ui.reg.name) + '" autocomplete="off"></div>' +
-      '<div class="field"><label for="reg-ref">Kode referral teman (opsional)</label><input id="reg-ref" class="input" data-in="reg-ref" value="' + esc(ui.reg.ref) + '" placeholder="contoh: RINA31" autocomplete="off" style="text-transform:uppercase"></div>' +
+      (srcs ? '<div class="field"><span class="lbl">Tahu ' + esc(S.settings.storeName) + ' dari mana? (opsional)</span><div class="row wrap" style="gap:6px">' + srcs + '</div></div>' : '') +
+      '<div class="field"><label for="reg-ref">Diajak teman? Isi kode, nomor HP, atau nama teman (opsional)</label><input id="reg-ref" class="input" data-in="reg-ref" value="' + esc(ui.reg.ref) + '" placeholder="contoh: RINA31 atau 0812…" autocomplete="off"></div>' +
       (S.settings.requireConsent ? '<label class="check small"><input type="checkbox" id="reg-consent" data-in="reg-consent"' + (ui.reg.consent ? ' checked' : '') + '>Pelanggan setuju nomornya disimpan untuk stempel &amp; info promo</label>' : '') +
       (ui.lookupMsg ? '<div class="small" style="color:var(--bad)">' + esc(ui.lookupMsg) + '</div>' : '') +
       '<div class="row"><button class="btn btn-ghost btn-sm" data-act="cancel-reg">Batal</button><button class="btn btn-primary btn-sm grow" data-act="register">Daftarkan</button></div></div>';
@@ -1013,43 +1303,82 @@ function cartPanel(t) {
     '<div class="cart-items">' + items + '</div>' +
     '<div class="cart-foot"><div class="row between small muted"><span>' + count + ' item</span><span>' + rp(t.subtotal) + '</span></div>' + disc +
     '<div class="row between" style="font-size:20px;font-weight:700"><span>Total</span><span>' + rp(t.total) + '</span></div>' +
-    (S.settings.showProfit && count ? '<div class="profit"><span>HPP ' + rp(t.hpp) + '</span><span>Laba kotor ' + rp(t.total - t.hpp) + '</span></div>' : '') +
+    (S.settings.showProfit && count ? '<div class="profit"><span>HPP resep ' + rp(t.hpp) + '</span><span>Margin ' + rp(t.total - t.hpp) + '</span></div>' : '') +
     '<button class="btn btn-primary pay-btn" data-act="pay"' + (count ? '' : ' disabled') + '>Bayar ' + rp(t.total) + '</button></div></aside>';
 }
 
 /* -------------------------------- MEMBER ------------------------------- */
+function isRewardDisc(d) { return d.type === 'reward5' || d.type === 'reward10' || (d.type === 'voucher' && (d.vtype === 'upgrade' || d.vtype === 'free_coffee')); }
 function pageMember() {
   var now = new Date(), ym = dkey(now).slice(0, 7);
   S.members.forEach(checkExpiry);
   var q = ui.memberQ.toLowerCase();
   var list = S.members.filter(function (m) {
     if (q && (m.name + ' ' + m.phone + ' ' + m.code).toLowerCase().indexOf(q) < 0) return false;
-    if (ui.memberFilter === 'near') return m.stamps >= 8 || rewardsAvail(m).r5 || rewardsAvail(m).r10;
+    if (ui.memberFilter === 'near') return memberVouchers(m).length > 0 || m.stamps >= cardSize() - 2;
     if (ui.memberFilter === 'idle') return m.lastVisit && daysBetween(m.lastVisit, now) > 21;
     return true;
   }).sort(function (a, b) { return new Date(b.lastVisit || 0) - new Date(a.lastVisit || 0); });
   var activeN = S.members.filter(function (m) { return m.lastVisit && daysBetween(m.lastVisit, now) <= S.settings.stampExpiryDays; }).length;
-  var monthTx = S.transactions.filter(function (t) { return !t.void && dkey(t.at).slice(0, 7) === ym; });
-  var rw = 0, rwAmt = 0; monthTx.forEach(function (t) { t.discounts.forEach(function (d) { if (d.type === 'reward5' || d.type === 'reward10') { rw++; rwAmt += d.amount; } }); });
-  var refN = S.members.filter(function (m) { return m.referralCreditedAt && dkey(m.referralCreditedAt).slice(0, 7) === ym; }).length;
-  var idleN = S.members.filter(function (m) { return m.lastVisit && daysBetween(m.lastVisit, now) > 21; }).length;
+  var rw = 0, rwAmt = 0;
+  S.transactions.forEach(function (t) { if (t.void || dkey(t.at).slice(0, 7) !== ym) return; t.discounts.forEach(function (d) { if (isRewardDisc(d)) { rw++; rwAmt += d.amount; } }); });
+  var openV = S.vouchers.filter(function (v) { return voucherActive(v); }).length;
+  var refN = S.members.filter(function (m) { return m.referredBy && m.createdAt && dkey(m.createdAt).slice(0, 7) === ym; }).length;
   var rows = list.length ? list.map(function (m) {
-    var idle = m.lastVisit && daysBetween(m.lastVisit, now) > 21;
-    var av = rewardsAvail(m);
+    var idle = m.lastVisit && daysBetween(m.lastVisit, now) > 21, vs = memberVouchers(m);
     return '<tr class="click" data-act="open-member" data-id="' + m.id + '"><td class="bold">' + esc(m.name) + '</td><td class="muted">' + esc(maskPhone(m.phone)) + '</td><td>' + esc(m.code) + '</td>' +
-      '<td style="min-width:150px"><div class="row"><div class="bar grow" style="height:8px"><span style="width:' + Math.min(100, m.stamps * 10) + '%"></span></div><span class="small">' + m.stamps + '/10</span></div></td>' +
-      '<td>' + (av.r10 ? '<span class="tag t-ok">Kopi gratis</span>' : av.r5 ? '<span class="tag t-ok">Upgrade L</span>' : '<span class="muted">—</span>') + '</td>' +
-      '<td>' + (m.visits || 0) + 'x</td><td style="color:' + (idle ? 'var(--bad)' : 'var(--muted)') + '">' + (m.lastVisit ? relDay(m.lastVisit) : '—') + '</td></tr>';
-  }).join('') : '<tr><td colspan="7" class="empty">Belum ada member yang cocok.</td></tr>';
+      '<td style="min-width:140px"><div class="row"><div class="bar grow" style="height:8px"><span style="width:' + Math.min(100, m.stamps / cardSize() * 100) + '%"></span></div><span class="small">' + m.stamps + '/' + cardSize() + '</span></div></td>' +
+      '<td>' + (vs.length ? vs.map(function (v) { return '<span class="tag t-ok" style="margin:1px">' + esc(VTYPES[v.type] ? VTYPES[v.type].short : v.label) + '</span>'; }).join('') : '<span class="muted">—</span>') + '</td>' +
+      '<td>' + (m.visits || 0) + 'x</td><td>' + rp(m.spend || 0) + '</td><td style="color:' + (idle ? 'var(--bad)' : 'var(--muted)') + '">' + (m.lastVisit ? relDay(m.lastVisit) : '—') + '</td></tr>';
+  }).join('') : '<tr><td colspan="8" class="empty">Belum ada member yang cocok.</td></tr>';
+  var src = {}; S.members.forEach(function (m) { var k = m.source || 'Tidak diisi'; src[k] = (src[k] || 0) + 1; });
+  var srcArr = Object.keys(src).map(function (k) { return [k, src[k]]; }).sort(function (a, b) { return b[1] - a[1]; }), srcMax = srcArr.length ? srcArr[0][1] : 1;
+  var ladder = rewardLadder().map(function (r) { return 'stempel ke-' + r.at + ': ' + VTYPES[r.type].label.toLowerCase(); }).join(', ');
   return '<div class="page"><div class="head"><div class="col"><h1>Member, stempel &amp; referral</h1><div class="small muted">Member dikenali dari nomor WhatsApp. Daftarkan member baru dari layar Kasir.</div></div></div>' +
     '<div class="grid g4"><div class="kpi"><span class="small muted">Member aktif (' + S.settings.stampExpiryDays + ' hari)</span><span class="v">' + activeN + ' <span class="small muted">dari ' + S.members.length + '</span></span></div>' +
+    '<div class="kpi"><span class="small muted">Hadiah belum dipakai</span><span class="v">' + openV + ' hadiah</span></div>' +
     '<div class="kpi"><span class="small muted">Hadiah ditukar bulan ini</span><span class="v">' + rw + ' · ' + rp(rwAmt) + '</span></div>' +
-    '<div class="kpi"><span class="small muted">Referral berhasil bulan ini</span><span class="v">' + refN + ' orang</span></div>' +
-    '<div class="kpi"><span class="small muted">Tidak datang &gt;21 hari</span><span class="v">' + idleN + ' member</span></div></div>' +
+    '<div class="kpi"><span class="small muted">Member baru lewat referral bulan ini</span><span class="v">' + refN + ' orang</span></div></div>' +
     '<div class="card"><div class="row wrap" style="margin-bottom:8px"><label for="q-member" class="sr">Cari member</label><input id="q-member" class="input" style="flex:1 1 220px" type="search" placeholder="Cari nama, nomor, atau kode…" value="' + esc(ui.memberQ) + '" data-in="memberQ">' +
-    [['all', 'Semua'], ['near', 'Hampir / bisa tukar hadiah'], ['idle', 'Lama tidak datang']].map(function (f) { return '<button class="pill" data-act="mfilter" data-f="' + f[0] + '" aria-pressed="' + (ui.memberFilter === f[0]) + '">' + f[1] + '</button>'; }).join('') + '</div>' +
-    '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Nama</th><th>WhatsApp</th><th>Kode referral</th><th>Stempel</th><th>Hadiah</th><th>Kunjungan</th><th>Terakhir datang</th></tr></thead><tbody>' + rows + '</tbody></table></div></div>' +
-    '<div class="card-cream small">Aturan stempel dan referral bisa diubah di <a href="#" data-act="nav" data-page="set">Pengaturan</a>. Saat ini: 1 stempel per transaksi min. ' + rp(S.settings.stampMin) + ', stempel ke-5 upgrade Large gratis, stempel ke-10 kopi regular gratis, berlaku ' + S.settings.stampExpiryDays + ' hari. Referral: teman baru hemat ' + rp(S.settings.refDiscount) + ', pengajak +' + S.settings.refBonus + ' stempel, maks. ' + S.settings.refMaxPerMonth + ' teman per bulan.</div></div>';
+    [['all', 'Semua'], ['near', 'Punya / hampir dapat hadiah'], ['idle', 'Lama tidak datang']].map(function (f) { return '<button class="pill" data-act="mfilter" data-f="' + f[0] + '" aria-pressed="' + (ui.memberFilter === f[0]) + '">' + f[1] + '</button>'; }).join('') + '</div>' +
+    '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Nama</th><th>WhatsApp</th><th>Kode</th><th>Kartu stempel</th><th>Hadiah aktif</th><th>Kunjungan</th><th>Total belanja</th><th>Terakhir datang</th></tr></thead><tbody>' + rows + '</tbody></table></div></div>' +
+    '<div class="grid g2"><div class="card" style="display:flex;flex-direction:column;gap:8px"><h2>Pelanggan tahu ' + esc(S.settings.storeName) + ' dari</h2>' +
+    (srcArr.length ? srcArr.map(function (x) { return '<div style="display:grid;grid-template-columns:minmax(0,150px) minmax(0,1fr) 50px;gap:10px;align-items:center;font-size:14px"><span>' + esc(x[0]) + '</span><div class="bar"><span style="width:' + Math.round(x[1] / srcMax * 100) + '%"></span></div><span class="right small muted">' + x[1] + '</span></div>'; }).join('') : '<div class="empty">Belum ada data.</div>') + '</div>' +
+    '<div class="card-cream small" style="line-height:1.55"><b>Aturan program</b><br>1 stempel per transaksi min. ' + rp(S.settings.stampMin) + '. Kartu berisi ' + cardSize() + ' stempel dan otomatis mulai lagi dari 0 setelah penuh. Hadiah: ' + esc(ladder) + '. Hadiah masuk ke dompet member, berlaku ' + (S.settings.voucherDays || 30) + ' hari, dan boleh dipakai beberapa sekaligus (1 hadiah untuk 1 item). Stempel di kartu hangus kalau tidak datang ' + S.settings.stampExpiryDays + ' hari.<br>Referral: teman baru hemat ' + rp(S.settings.refDiscount) + ', pengajak +' + S.settings.refBonus + ' stempel, maks. ' + S.settings.refMaxPerMonth + ' teman per bulan. Ubah di <a href="#" data-act="nav" data-page="set">Pengaturan</a>.</div></div></div>';
+}
+function modalMember() {
+  var d = ui.draft, m = memberById(d.id); if (!m) return '';
+  var ref = memberById(m.referredBy), invited = S.members.filter(function (x) { return x.referredBy === m.id; });
+  var txs = S.transactions.filter(function (t) { return t.memberId === m.id; }).slice().reverse();
+  var act = memberVouchers(m), hist = memberVouchers(m, true).filter(function (v) { return !voucherActive(v); });
+  var nx = nextReward(m.stamps);
+  var remind = 'Halo ' + m.name + '! Kartu stempel ' + S.settings.storeName + ' kamu ' + m.stamps + '/' + cardSize() + '. ' +
+    (act.length ? 'Kamu punya hadiah: ' + act.map(function (v) { return v.label + ' (s.d. ' + fmtDate(v.expiresAt) + ')'; }).join(', ') + '. ' : (nx ? nx.left + ' stempel lagi dapat ' + nx.label.toLowerCase() + '. ' : '')) + 'Mampir yuk! ' + S.settings.tagline;
+  var srcOpts = ['<option value="">— tidak diisi —</option>'].concat((S.settings.sources || []).map(function (x) { return '<option' + (x === d.source ? ' selected' : '') + '>' + esc(x) + '</option>'; })).join('');
+  var gv = ui.modal.gv || { type: 'free_coffee', value: 5000 };
+  var txRows = txs.slice(0, 40).map(function (t) {
+    var vu = t.discounts.filter(function (x) { return x.voucherId || isRewardDisc(x) || x.type === 'referral'; });
+    return '<tr class="click" data-act="show-tx" data-id="' + t.id + '"' + (t.void ? ' style="opacity:.55"' : '') + '><td class="muted">#' + pad4(t.no) + ' · ' + fmtDate(t.at) + ' ' + fmtTime(t.at) + (t.void ? ' <span class="tag t-bad">Dibatalkan</span>' : '') + '</td><td>' + esc(t.items.map(function (it) { return it.qty + 'x ' + it.name + (it.variantLabel ? ' ' + it.variantLabel.charAt(0) : ''); }).join(', ')) + '</td><td class="right">' + (t.void ? '<s>' + rp(t.total) + '</s>' : rp(t.total)) + '</td><td>' + (t.stampsEarned && !t.void ? '+' + t.stampsEarned : '—') + '</td><td class="small">' + (vu.length ? esc(vu.map(function (x) { return x.label; }).join(', ')) : '—') + '</td></tr>';
+  }).join('');
+  return '<div class="modal wide" role="dialog" aria-modal="true" aria-label="Detail member"><div class="modal-head"><h2>' + esc(m.name) + ' <span class="small muted" style="font-weight:400">· kode ' + esc(m.code) + '</span></h2><button class="icon-btn" data-act="close" aria-label="Tutup">×</button></div><div class="modal-body">' +
+    '<div class="grid g3"><div class="field"><label for="m-name">Nama</label><input id="m-name" class="input" data-bind="name" value="' + esc(d.name) + '"></div><div class="field"><label for="m-phone">WhatsApp</label><input id="m-phone" class="input" type="tel" data-bind="phone" value="' + esc(d.phone) + '"></div>' +
+    '<div class="field"><label for="m-src">Tahu dari</label><select id="m-src" class="input" data-bind="source">' + srcOpts + '</select></div></div>' +
+    '<div class="grid g2"><div class="member-box"><div class="row between"><span class="bold">Kartu stempel: ' + m.stamps + '/' + cardSize() + '</span><div class="row"><button class="icon-btn" data-act="m-stamp" data-v="-1" aria-label="Kurangi stempel (perlu PIN)">−</button><button class="icon-btn" data-act="m-stamp" data-v="1" aria-label="Tambah stempel (perlu PIN)">+</button></div></div>' + stampBar(m.stamps) +
+    '<div class="small muted">' + (nx ? nx.left + ' stempel lagi: ' + esc(nx.label.toLowerCase()) + '. ' : '') + 'Total ' + (m.lifetimeStamps || 0) + ' stempel, ' + (m.cardsCompleted || 0) + ' kartu penuh.' + (m.lastStampAt && m.stamps ? ' Stempel hangus ' + fmtDate(addDays(m.lastStampAt, S.settings.stampExpiryDays)) + ' kalau tidak datang.' : '') + '</div></div>' +
+    '<div class="block"><div class="bold">Hadiah aktif (' + act.length + ')</div><div class="small muted">Cara klaim: di Kasir, masukkan nomor member lalu ketuk “Pakai” pada hadiahnya. Hadiah tercatat terpakai saat pembayaran selesai.</div>' +
+    (act.length ? act.map(function (v) { return '<div class="row between small" style="padding:4px 0;border-bottom:1px solid var(--line2)"><span>' + esc(v.label) + ' <span class="muted">· ' + esc(v.source || '') + ' · s.d. ' + fmtDate(v.expiresAt) + '</span></span><button class="btn btn-ghost btn-sm" style="height:30px;color:var(--bad)" data-act="void-voucher" data-id="' + v.id + '" title="Hapus hadiah yang salah diberikan (perlu PIN)">Hapus</button></div>'; }).join('') : '<div class="small muted">Belum ada hadiah yang bisa dipakai.</div>') +
+    '<div class="row wrap" style="border-top:1px solid var(--line2);padding-top:8px"><select class="input input-sm" style="flex:1 1 160px" aria-label="Jenis hadiah" data-gv="type"><option value="free_coffee"' + (gv.type === 'free_coffee' ? ' selected' : '') + '>1 kopi regular gratis</option><option value="upgrade"' + (gv.type === 'upgrade' ? ' selected' : '') + '>Upgrade ke Large gratis</option><option value="discount"' + (gv.type === 'discount' ? ' selected' : '') + '>Potongan harga (Rp)</option></select>' +
+    (gv.type === 'discount' ? '<input class="input input-sm" style="width:110px" inputmode="numeric" aria-label="Nilai potongan" data-gv="value" value="' + esc(gv.value) + '">' : '') + '<button class="btn btn-outline btn-sm" data-act="give-voucher">Beri hadiah</button></div><div class="small muted">Untuk kompensasi atau promo khusus, misalnya ulang tahun. Perlu PIN pemilik.</div></div></div>' +
+    '<div class="grid g4 small"><div class="col"><span class="muted">Kunjungan</span><b>' + (m.visits || 0) + 'x</b></div><div class="col"><span class="muted">Total belanja</span><b>' + rp(m.spend || 0) + '</b></div><div class="col"><span class="muted">Diajak oleh</span><span>' + esc(ref ? ref.name : '—') + (m.pendingReferral ? ' (belum belanja)' : '') + '</span></div><div class="col"><span class="muted">Teman yang diajak</span><span>' + (invited.length ? esc(invited.map(function (x) { return x.name; }).join(', ')) : '—') + '</span></div></div>' +
+    '<div><h3 style="margin-bottom:6px">Riwayat transaksi (' + txs.length + ')</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Waktu</th><th>Item</th><th class="right">Total</th><th>Stempel</th><th>Hadiah dipakai</th></tr></thead><tbody>' + (txRows || '<tr><td colspan="5" class="empty">Belum ada transaksi.</td></tr>') + '</tbody></table></div>' + (txs.length > 40 ? '<div class="small muted">Menampilkan 40 transaksi terakhir.</div>' : '') + '</div>' +
+    (hist.length ? '<div><h3 style="margin-bottom:6px">Riwayat hadiah</h3>' + hist.slice(0, 30).map(function (v) {
+      var canRestore = !v.usedAt, cls = v.usedAt ? 't-ok' : v.voidAt ? 't-bad' : 't-warn';
+      return '<div class="row between small" style="padding:5px 0;border-bottom:1px solid var(--line2);gap:8px"><span>' + esc(v.label) + ' <span class="muted">· ' + esc(v.source || '') + '</span></span><span class="row" style="gap:8px"><span class="tag ' + cls + '">' + esc(voucherStatus(v)) + '</span>' +
+        (v.usedAt && v.usedTx ? '<button class="btn btn-ghost btn-sm" style="height:28px" data-act="show-tx" data-id="' + v.usedTx + '">Lihat</button>' : '') +
+        (canRestore ? '<button class="btn btn-outline btn-sm" style="height:28px" data-act="restore-voucher" data-id="' + v.id + '">Pulihkan</button>' : '') + '</span></div>'; }).join('') +
+      '<div class="small muted" style="margin-top:4px">Hadiah yang terpakai lewat transaksi kembali otomatis kalau transaksinya dibatalkan.</div></div>' : '') +
+    '<a class="btn btn-outline" target="_blank" rel="noopener" href="https://wa.me/' + waNum(m.phone) + '?text=' + encodeURIComponent(remind) + '">Kirim pengingat via WhatsApp</a></div>' +
+    '<div class="modal-foot"><button class="btn btn-danger btn-sm" data-act="delete-member">Hapus member</button><span class="grow"></span><button class="btn btn-ghost" data-act="close">Tutup</button><button class="btn btn-primary" data-act="save-member">Simpan nama &amp; nomor</button></div></div>';
 }
 function relDay(d) { var n = Math.round(daysBetween(sod(d), sod(new Date()))); return n <= 0 ? 'Hari ini' : n === 1 ? 'Kemarin' : n + ' hari lalu'; }
 
@@ -1208,7 +1537,8 @@ function modalBuy() {
     '<div class="field"><label for="f-ing">Bahan</label><select id="f-ing" class="input" data-mf="ing">' + raws.map(function (x) { return '<option value="' + x.id + '"' + (x.id === f.ing ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select></div>' +
     '<div class="grid g2"><div class="field"><label for="f-qty">Jumlah dibeli (' + esc(i ? i.unit : '') + ')</label><input id="f-qty" class="input" inputmode="decimal" data-mf="qty" data-num value="' + esc(f.qty || '') + '"></div>' +
     '<div class="field"><label for="f-total">Total bayar (Rp)</label><input id="f-total" class="input" inputmode="numeric" data-mf="total" data-num value="' + esc(f.total || '') + '"></div></div>' +
-    '<div class="field"><label for="f-sup">Supplier</label><input id="f-sup" class="input" data-mf="supplier" value="' + esc(f.supplier || '') + '" placeholder="Nama toko / supplier"></div>' +
+    '<div class="grid g2"><div class="field"><label for="f-sup">Supplier</label><input id="f-sup" class="input" data-mf="supplier" value="' + esc(f.supplier || '') + '" placeholder="Nama toko / supplier"></div>' +
+    '<div class="field"><label for="f-acc">Dibayar dari</label><select id="f-acc" class="input" data-mf="account"><option value="tunai"' + (f.account !== 'bank' ? ' selected' : '') + '>Kas tunai (laci)</option><option value="bank"' + (f.account === 'bank' ? ' selected' : '') + '>Bank / QRIS</option></select></div></div>' +
     '<div class="card-cream small" data-calc="buyinfo">' + buyInfo(i, unitP) + '</div></div>' +
     '<div class="modal-foot"><span class="grow"></span><button class="btn btn-ghost" data-act="close">Batal</button><button class="btn btn-primary" data-act="save-buy">Simpan pembelian</button></div></div>';
 }
@@ -1255,9 +1585,10 @@ function modalBatch() {
 }
 
 /* -------------------------------- LAPORAN ------------------------------ */
-function periodRange() {
+function periodRange(key) {
   var now = new Date(), a, b, label;
-  switch (ui.period) {
+  switch (key || ui.period) {
+    case 'lastmonth': a = new Date(now.getFullYear(), now.getMonth() - 1, 1); b = new Date(now.getFullYear(), now.getMonth(), 1); label = a.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }); break;
     case 'yesterday': b = sod(now); a = addDays(b, -1); label = 'Kemarin, ' + fmtDate(a); break;
     case '7d': b = addDays(sod(now), 1); a = addDays(b, -7); label = '7 hari terakhir'; break;
     case 'month': a = new Date(now.getFullYear(), now.getMonth(), 1); b = new Date(now.getFullYear(), now.getMonth() + 1, 1); label = now.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }); break;
@@ -1278,7 +1609,7 @@ function report(r) {
     R.omzet += t.total; R.hpp += t.hpp; R.disc += t.discountTotal || 0; R.cups += countCat(t, 'Kopi'); R.burgers += countCat(t, 'Burger');
     var p = R.pay[t.method] || (R.pay[t.method] = [0, 0]); p[0]++; p[1] += t.total;
     if (t.memberId) R.memberTx++; R.stamps += t.stampsEarned || 0; if (t.referralTo) R.referrals++;
-    t.discounts.forEach(function (d) { if (d.type === 'reward5' || d.type === 'reward10') { R.rewards++; R.rewardAmt += d.amount; } });
+    t.discounts.forEach(function (d) { if (isRewardDisc(d)) { R.rewards++; R.rewardAmt += d.amount; } });
     t.items.forEach(function (it) {
       var k = it.name + (it.variantLabel ? ' ' + it.variantLabel : '');
       var m = R.byMenu[k] || (R.byMenu[k] = { name: k, menu: it.name, qty: 0, omzet: 0, hpp: 0 });
@@ -1287,11 +1618,7 @@ function report(r) {
     });
   });
   R.waste = S.logs.filter(function (l) { var x = new Date(l.at); return l.type === 'waste' && x >= r.a && x < r.b; }).reduce(function (s, l) { return s + (l.cost || 0); }, 0);
-  R.factor = ui.period === 'month' ? 1 : r.days / 30;
-  R.fixed = S.settings.fixedCosts.map(function (c) { return { name: c.name, amount: (+c.amount || 0) * R.factor, monthly: +c.amount || 0 }; });
-  R.fixedTotal = R.fixed.reduce(function (s, c) { return s + c.amount; }, 0);
   R.gross = R.omzet - R.hpp;
-  R.net = R.gross - R.fixedTotal - R.waste;
   return R;
 }
 function pageLaporan() {
@@ -1301,11 +1628,14 @@ function pageLaporan() {
   var maxQ = menuArr.length ? menuArr[0].qty : 1;
   var top = menuArr.slice(0, 8).map(function (m) { return '<div style="display:grid;grid-template-columns:minmax(0,150px) minmax(0,1fr) 120px;gap:10px;align-items:center;font-size:14px"><span>' + esc(m.name) + '</span><div class="bar"><span style="width:' + Math.round(m.qty / maxQ * 100) + '%"></span></div><span class="right small muted">' + m.qty + 'x · ' + rp(m.omzet) + '</span></div>'; }).join('') || '<div class="empty">Belum ada penjualan.</div>';
   var qr = R.pay.qris || [0, 0], tu = R.pay.tunai || [0, 0], qp = R.omzet ? Math.round(qr[1] / R.omzet * 100) : 0;
-  var kpis = [['Omzet', rp(R.omzet), R.disc ? 'setelah diskon ' + rp(R.disc) : 'total dibayar'], ['HPP', rp(R.hpp), pct(R.hpp, R.omzet) + ' dari omzet'], ['Laba kotor', rp(R.gross), pct(R.gross, R.omzet) + ' dari omzet'], ['Transaksi', R.n, 'rata-rata ' + rp(R.n ? R.omzet / R.n : 0)], ['Cup terjual', R.cups, 'termasuk dalam paket'], ['Burger terjual', R.burgers, 'termasuk dalam paket']];
+  var kpis = [['Omzet', rp(R.omzet), R.disc ? 'setelah diskon ' + rp(R.disc) : 'total dibayar'], ['HPP resep (teori)', rp(R.hpp), pct(R.hpp, R.omzet) + ' dari omzet'], ['Margin resep', rp(R.gross), pct(R.gross, R.omzet) + ' · laba nyata di Keuangan'], ['Transaksi', R.n, 'rata-rata ' + rp(R.n ? R.omzet / R.n : 0)], ['Cup terjual', R.cups, 'termasuk dalam paket'], ['Burger terjual', R.burgers, 'termasuk dalam paket']];
+  var voids = S.transactions.filter(function (t) { var x = new Date(t.at); return t.void && x >= r.a && x < r.b; }).slice().reverse();
+  var voidCard = voids.length ? '<div class="card"><div class="row between wrap" style="margin-bottom:6px"><h2>Transaksi dibatalkan (' + voids.length + ')</h2><span class="small muted">Total ' + rp(voids.reduce(function (s, t) { return s + t.total; }, 0)) + ' · tidak dihitung di laporan</span></div><div class="tbl-wrap"><table class="tbl"><thead><tr><th>No</th><th>Waktu</th><th>Item</th><th>Alasan</th><th>Dibatalkan</th><th class="right">Total</th><th></th></tr></thead><tbody>' +
+    voids.map(function (t) { return '<tr><td>#' + pad4(t.no) + '</td><td class="muted">' + fmtDate(t.at) + ' ' + fmtTime(t.at) + '</td><td class="click" data-act="show-tx" data-id="' + t.id + '">' + esc(t.items.map(function (it) { return it.qty + 'x ' + it.name; }).join(', ')) + '</td><td>' + esc(t.voidReason || '—') + '</td><td class="small muted">' + (t.voidAt ? fmtDate(t.voidAt) + ' ' + fmtTime(t.voidAt) : '') + '</td><td class="right"><s>' + rp(t.total) + '</s></td><td class="right"><button class="btn btn-outline btn-sm" data-act="restore-tx" data-id="' + t.id + '">Pulihkan</button></td></tr>'; }).join('') +
+    '</tbody></table></div><div class="small muted" style="margin-top:6px">Transaksi yang dibatalkan tidak pernah dihapus, jadi selalu bisa dipulihkan. Pantau jumlahnya: pembatalan yang sering tanpa alasan jelas perlu dicek.</div></div>' : '';
   var txRows = R.txs.slice().reverse().slice(0, 60).map(function (t) {
     return '<tr class="click" data-act="show-tx" data-id="' + t.id + '"><td>#' + pad4(t.no) + '</td><td class="muted">' + (r.days > 1 ? fmtDate(t.at) + ' ' : '') + fmtTime(t.at) + '</td><td>' + esc(t.items.map(function (it) { return it.qty + 'x ' + it.name + (it.variantLabel ? ' ' + it.variantLabel.charAt(0) : ''); }).join(', ')) + '</td><td>' + esc(t.memberName || '—') + '</td><td>' + (t.method === 'qris' ? 'QRIS' : 'Tunai') + '</td><td class="right bold">' + rp(t.total) + '</td><td class="right" style="color:var(--ok)">' + rp(t.total - t.hpp) + '</td></tr>';
   }).join('');
-  var fixedRows = R.fixed.map(function (c) { return '<div class="row between muted" style="padding:5px 0"><span>' + esc(c.name) + (R.factor !== 1 ? ' <span class="small">(prorata ' + r.days + ' hari)</span>' : '') + '</span><span>' + (c.monthly ? '−' + rp(c.amount) : '<a href="#" data-act="nav" data-page="set">isi di Pengaturan</a>') + '</span></div>'; }).join('');
   return '<div class="page" id="report"><div class="head"><div class="col"><h1>Laporan</h1><div class="small muted">' + esc(r.label) + '</div></div>' +
     '<div class="row wrap no-print"><div class="seg" role="group" aria-label="Periode">' + periods.map(function (p) { return '<button data-act="period" data-p="' + p[0] + '" aria-pressed="' + (ui.period === p[0]) + '">' + p[1] + '</button>'; }).join('') + '</div>' +
     '<button class="btn btn-primary" data-act="export-xlsx">' + icon('down', 18) + 'Excel</button>' + (Native.isNative ? '' : '<button class="btn btn-outline" data-act="print-report">PDF / Cetak</button>') + '<button class="btn btn-outline" data-act="export-csv">CSV</button><button class="btn btn-outline" data-act="rekap-wa">Rekap WA</button></div></div>' +
@@ -1316,31 +1646,25 @@ function pageLaporan() {
     '<div class="grid g2 small"><div class="row"><span style="width:10px;height:10px;border-radius:3px;background:var(--blue)"></span>QRIS · ' + qr[0] + ' trx · ' + rp(qr[1]) + '</div><div class="row"><span style="width:10px;height:10px;border-radius:3px;background:#e0a24a"></span>Tunai · ' + tu[0] + ' trx · ' + rp(tu[1]) + '</div></div>' +
     '<div class="grid g2" style="border-top:1px solid var(--line2);padding-top:10px;font-size:14px"><div class="col"><span class="small muted">Transaksi oleh member</span><span>' + R.memberTx + ' dari ' + R.n + '</span></div><div class="col"><span class="small muted">Stempel diberikan</span><span>' + R.stamps + '</span></div><div class="col"><span class="small muted">Hadiah ditukar</span><span>' + R.rewards + ' · ' + rp(R.rewardAmt) + '</span></div><div class="col"><span class="small muted">Referral berhasil</span><span>' + R.referrals + '</span></div></div>' +
     (ui.period === 'today' ? '<div class="small muted">Uang tunai di laci seharusnya ' + rp(tu[1]) + ' ditambah modal awal kasir.</div>' : '') + '</div></div>' +
-    '<div class="grid g2"><div class="card"><h2 style="margin-bottom:8px">Laba rugi · ' + esc(r.label) + '</h2><div class="row between" style="padding:5px 0"><span>Omzet</span><span>' + rp(R.omzet) + '</span></div><div class="row between muted" style="padding:5px 0"><span>HPP (dari resep)</span><span>−' + rp(R.hpp) + '</span></div>' +
-    '<div class="row between bold" style="padding:8px 0;border-top:1px solid var(--line2)"><span>Laba kotor</span><span>' + rp(R.gross) + '</span></div>' + fixedRows +
-    '<div class="row between muted" style="padding:5px 0"><span>Bahan terbuang / kedaluwarsa</span><span>−' + rp(R.waste) + '</span></div>' +
-    '<div class="row between bold" style="padding:10px 0 0;border-top:1px solid #e3d6bd;font-size:17px"><span>Laba bersih</span><span style="color:' + (R.net >= 0 ? 'var(--ok)' : 'var(--bad)') + '">' + rp(R.net) + '</span></div>' +
-    '<div class="small muted" style="margin-top:6px">Hadiah member sudah mengurangi omzet (HPP-nya tetap dihitung).' + (R.factor !== 1 ? ' Biaya tetap bulanan dihitung prorata.' : '') + '</div></div>' +
+    '<div class="grid g2"><div class="card" style="display:flex;flex-direction:column;gap:6px"><h2>Ringkasan laba · ' + esc(r.label) + '</h2>' + (function () { var F = finance(r); return lrRow('Omzet', rp(R.omzet)) + lrRow('Biaya bahan (belanja nyata)', '−' + rp(F.material), { muted: 1 }) + lrRow('Laba kotor', rp(F.gross), { total: 1 }) + lrRow('Biaya operasional', '−' + rp(F.expTotal), { muted: 1 }) + lrRow('Pendapatan lain', '+' + rp(F.income), { muted: 1 }) + lrRow('Laba bersih', rp(F.net), { total: 1, big: 1, color: F.net >= 0 ? 'var(--ok)' : 'var(--bad)' }); })() +
+    '<button class="btn btn-outline btn-sm" style="align-self:flex-start;margin-top:6px" data-act="nav" data-page="keu">Lihat laba rugi &amp; arus kas lengkap</button></div>' +
     '<div class="card"><h2 style="margin-bottom:8px">Omzet per kategori</h2>' + (Object.keys(R.byCat).map(function (c) { return '<div class="row between" style="padding:6px 0;border-bottom:1px solid var(--line2)"><span>' + esc(c) + '</span><span>' + rp(R.byCat[c]) + ' <span class="small muted">(' + pct(R.byCat[c], R.omzet + R.disc) + ')</span></span></div>'; }).join('') || '<div class="empty">—</div>') +
-    '<div class="small muted" style="margin-top:8px">Excel berisi sheet: Ringkasan, Transaksi, Item terjual, Per menu, Laba rugi, Stok, Riwayat stok, Member.</div></div></div>' +
-    '<div class="card"><h2 style="margin-bottom:6px">Transaksi</h2><div class="tbl-wrap"><table class="tbl"><thead><tr><th>No</th><th>Waktu</th><th>Item</th><th>Member</th><th>Bayar</th><th class="right">Total</th><th class="right">Laba kotor</th></tr></thead><tbody>' + (txRows || '<tr><td colspan="7" class="empty">Belum ada transaksi di periode ini.</td></tr>') + '</tbody></table></div>' + (R.txs.length > 60 ? '<div class="small muted">Menampilkan 60 transaksi terakhir. Semua transaksi ada di file Excel.</div>' : '') + '</div></div>';
+    '<div class="small muted" style="margin-top:8px">Excel berisi sheet: Ringkasan, Transaksi, Item terjual, Per menu, Laba rugi, Arus kas, Catatan kas, Stok, Riwayat stok, Member.</div></div></div>' +
+    '<div class="card"><h2 style="margin-bottom:6px">Transaksi</h2><div class="tbl-wrap"><table class="tbl"><thead><tr><th>No</th><th>Waktu</th><th>Item</th><th>Member</th><th>Bayar</th><th class="right">Total</th><th class="right">Margin resep</th></tr></thead><tbody>' + (txRows || '<tr><td colspan="7" class="empty">Belum ada transaksi di periode ini.</td></tr>') + '</tbody></table></div>' + (R.txs.length > 60 ? '<div class="small muted">Menampilkan 60 transaksi terakhir. Semua transaksi ada di file Excel.</div>' : '') + '</div>' + voidCard + '</div>';
 }
 function reportSheets() {
   var r = periodRange(), R = report(r);
   var sheets = [];
-  sheets.push({ name: 'Ringkasan', rows: [['Laporan ' + S.settings.storeName], ['Periode', r.label], [], ['Omzet', R.omzet], ['HPP', R.hpp], ['Laba kotor', R.gross], ['Diskon & hadiah', R.disc], ['Jumlah transaksi', R.n], ['Rata-rata per transaksi', R.n ? Math.round(R.omzet / R.n) : 0], ['Cup terjual', R.cups], ['Burger terjual', R.burgers], ['QRIS (Rp)', (R.pay.qris || [0, 0])[1]], ['Tunai (Rp)', (R.pay.tunai || [0, 0])[1]], ['Transaksi member', R.memberTx], ['Stempel diberikan', R.stamps], ['Hadiah ditukar', R.rewards], ['Referral berhasil', R.referrals]] });
+  sheets.push({ name: 'Ringkasan', rows: [['Laporan ' + S.settings.storeName], ['Periode', r.label], [], ['Omzet', R.omzet], ['HPP resep (teori)', R.hpp], ['Margin resep', R.gross], ['Diskon & hadiah', R.disc], ['Jumlah transaksi', R.n], ['Rata-rata per transaksi', R.n ? Math.round(R.omzet / R.n) : 0], ['Cup terjual', R.cups], ['Burger terjual', R.burgers], ['QRIS (Rp)', (R.pay.qris || [0, 0])[1]], ['Tunai (Rp)', (R.pay.tunai || [0, 0])[1]], ['Transaksi member', R.memberTx], ['Stempel diberikan', R.stamps], ['Hadiah ditukar', R.rewards], ['Referral berhasil', R.referrals]] });
   sheets.push({ name: 'Transaksi', rows: [['No', 'Tanggal', 'Jam', 'Member', 'Metode', 'Subtotal', 'Diskon', 'Total', 'HPP', 'Laba kotor', 'Stempel', 'Keterangan diskon']].concat(R.txs.map(function (t) { return [t.no, dkey(t.at), fmtTime(t.at), t.memberName || '', t.method === 'qris' ? 'QRIS' : 'Tunai', t.subtotal, t.discountTotal || 0, t.total, t.hpp, t.total - t.hpp, t.stampsEarned || 0, t.discounts.map(function (d) { return d.label; }).join('; ')]; })) });
   var itemRows = [['No transaksi', 'Tanggal', 'Jam', 'Menu', 'Ukuran', 'Modifier', 'Qty', 'Harga satuan', 'Total', 'HPP satuan', 'HPP total']];
   R.txs.forEach(function (t) { t.items.forEach(function (it) { itemRows.push([t.no, dkey(t.at), fmtTime(t.at), it.name, it.variantLabel || '', it.modNames.join(', '), it.qty, it.unitPrice, it.lineTotal, it.unitHpp, it.unitHpp * it.qty]); }); });
   sheets.push({ name: 'Item terjual', rows: itemRows });
   sheets.push({ name: 'Per menu', rows: [['Menu', 'Qty', 'Omzet (sebelum diskon)', 'HPP', 'Laba kotor', '% HPP']].concat(Object.keys(R.byMenu).map(function (k) { var m = R.byMenu[k]; return [m.name, m.qty, m.omzet, Math.round(m.hpp), Math.round(m.omzet - m.hpp), m.omzet ? Math.round(m.hpp / m.omzet * 1000) / 10 : 0]; })) });
-  var lr = [['Laba rugi', r.label], ['Omzet', R.omzet], ['HPP', -R.hpp], ['Laba kotor', R.gross]];
-  R.fixed.forEach(function (c) { lr.push([c.name, -Math.round(c.amount)]); });
-  lr.push(['Bahan terbuang', -Math.round(R.waste)], ['Laba bersih', Math.round(R.net)]);
-  sheets.push({ name: 'Laba rugi', rows: lr });
+  sheets = sheets.concat(finSheets(r));
   sheets.push({ name: 'Stok', rows: [['Bahan', 'Jenis', 'Stok', 'Satuan', 'Harga/satuan', 'Nilai stok', 'Pakai/hari', 'Cukup (hari)', 'Supplier']].concat(S.ingredients.map(function (i) { var si = stockInfo(i); return [i.name, i.type === 'prep' ? 'Setengah jadi' : 'Bahan baku', Math.round(si.stock * 100) / 100, i.unit, Math.round(unitCost(i.id) * 100) / 100, Math.round(si.stock * unitCost(i.id)), Math.round(si.usage * 10) / 10, isFinite(si.days) ? Math.round(si.days * 10) / 10 : '', i.supplier || '']; })) });
   sheets.push({ name: 'Riwayat stok', rows: [['Tanggal', 'Jam', 'Jenis', 'Bahan', 'Jumlah', 'Satuan', 'Nilai', 'Catatan']].concat(S.logs.filter(function (l) { var x = new Date(l.at); return x >= r.a && x < r.b; }).map(function (l) { var i = ing(l.ing); return [dkey(l.at), fmtTime(l.at), l.type, i ? i.name : l.ing, l.qty, i ? i.unit : '', l.cost || 0, l.note || '']; })) });
-  sheets.push({ name: 'Member', rows: [['Nama', 'WhatsApp', 'Kode', 'Stempel', 'Kunjungan', 'Total belanja', 'Terakhir datang', 'Diajak oleh']].concat(S.members.map(function (m) { var ref = S.members.filter(function (x) { return x.id === m.referredBy; })[0]; return [m.name, normPhone(m.phone), m.code, m.stamps, m.visits || 0, m.spend || 0, m.lastVisit ? dkey(m.lastVisit) : '', ref ? ref.name : '']; })) });
+  sheets.push({ name: 'Member', rows: [['Nama', 'WhatsApp', 'Kode', 'Kartu stempel', 'Total stempel', 'Hadiah aktif', 'Kunjungan', 'Total belanja', 'Terakhir datang', 'Tahu dari', 'Diajak oleh']].concat(S.members.map(function (m) { var ref = memberById(m.referredBy); return [m.name, normPhone(m.phone), m.code, m.stamps, m.lifetimeStamps || 0, memberVouchers(m).map(function (v) { return v.label; }).join('; '), m.visits || 0, m.spend || 0, m.lastVisit ? dkey(m.lastVisit) : '', m.source || '', ref ? ref.name : '']; })) });
   return { sheets: sheets, name: 'Laporan-' + S.settings.storeName + '-' + dkey(r.a) + (r.days > 1 ? '_sd_' + dkey(addDays(r.b, -1)) : '') };
 }
 function loadXLSX() {
@@ -1351,8 +1675,8 @@ function loadXLSX() {
     document.head.appendChild(s);
   });
 }
-function exportExcel() {
-  var d = reportSheets(); toast('Menyiapkan file Excel…');
+function exportExcel(d) {
+  d = d || reportSheets(); toast('Menyiapkan file Excel…');
   loadXLSX().then(function (X) {
     var wb = X.utils.book_new();
     d.sheets.forEach(function (sh) { X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet(sh.rows), sh.name.slice(0, 31)); });
@@ -1371,7 +1695,305 @@ function exportCSV() {
 function rekapText() {
   var r = periodRange(), R = report(r);
   var top = Object.keys(R.byMenu).map(function (k) { return R.byMenu[k]; }).sort(function (a, b) { return b.qty - a.qty; }).slice(0, 3).map(function (m) { return m.name + ' ' + m.qty + 'x'; }).join(', ');
-  return '*Rekap ' + S.settings.storeName + '* · ' + r.label + '\nOmzet: ' + rp(R.omzet) + '\nHPP: ' + rp(R.hpp) + '\nLaba kotor: ' + rp(R.gross) + '\nTransaksi: ' + R.n + ' (QRIS ' + rp((R.pay.qris || [0, 0])[1]) + ', tunai ' + rp((R.pay.tunai || [0, 0])[1]) + ')\nCup: ' + R.cups + ' · Burger: ' + R.burgers + (top ? '\nTerlaris: ' + top : '') + '\nPeringatan stok: ' + alerts().length;
+  return '*Rekap ' + S.settings.storeName + '* · ' + r.label + '\nOmzet: ' + rp(R.omzet) + '\nHPP resep: ' + rp(R.hpp) + ' (margin ' + rp(R.gross) + ')\nTransaksi: ' + R.n + ' (QRIS ' + rp((R.pay.qris || [0, 0])[1]) + ', tunai ' + rp((R.pay.tunai || [0, 0])[1]) + ')' + (function () { var vd = S.transactions.filter(function (t) { var x = new Date(t.at); return t.void && x >= r.a && x < r.b; }); return vd.length ? '\nDibatalkan: ' + vd.length + ' (' + rp(vd.reduce(function (s, t) { return s + t.total; }, 0)) + ')' : ''; })() + '\nCup: ' + R.cups + ' · Burger: ' + R.burgers + (top ? '\nTerlaris: ' + top : '') + '\nPeringatan stok: ' + alerts().length;
+}
+
+/* ------------------------------- KEUANGAN ------------------------------ */
+var CASH_KINDS = {
+  expense: { label: 'Biaya operasional', short: 'Biaya', sign: -1 },
+  purchase: { label: 'Belanja bahan', short: 'Belanja bahan', sign: -1 },
+  asset: { label: 'Beli peralatan / aset', short: 'Peralatan', sign: -1 },
+  owner_draw: { label: 'Ambil pribadi (prive)', short: 'Prive', sign: -1 },
+  capital: { label: 'Modal masuk', short: 'Modal', sign: 1 },
+  income: { label: 'Pendapatan lain', short: 'Pendapatan lain', sign: 1 },
+  transfer: { label: 'Pindah kas (mis. setor tunai ke bank)', short: 'Pindah kas', sign: 0 }
+};
+var EXP_CATS = ['Gaji & upah', 'Sewa tempat', 'Listrik, gas & air', 'Internet & pulsa', 'Marketing & promosi', 'Perlengkapan & kebersihan', 'Transport & ongkir', 'Perbaikan & perawatan', 'Biaya admin & bank', 'Selisih kas', 'Lain-lain'];
+var ACCOUNTS = { tunai: 'Kas tunai (laci)', bank: 'Bank / QRIS' };
+function cashIn(r) { return S.cash.filter(function (c) { var x = new Date(c.at); return x >= r.a && x < r.b; }); }
+function cashDelta(a, b) {
+  var d = { tunai: 0, bank: 0 }, rows = {};
+  function add(acc, key, amt) { acc = acc === 'bank' ? 'bank' : 'tunai'; d[acc] += amt; rows[key] = rows[key] || { tunai: 0, bank: 0 }; rows[key][acc] += amt; }
+  S.transactions.forEach(function (t) { var x = new Date(t.at); if (t.void || x < a || x >= b) return; if (t.method === 'tunai') add('tunai', 'sale_cash', t.total); else add('bank', 'sale_qris', t.total); });
+  S.cash.forEach(function (c) {
+    var x = new Date(c.at); if (x < a || x >= b) return;
+    if (c.kind === 'transfer') { add(c.account, 'transfer_out', -c.amount); add(c.toAccount, 'transfer_in', c.amount); return; }
+    var k = CASH_KINDS[c.kind]; if (!k) return;
+    add(c.account, c.kind, k.sign * c.amount);
+  });
+  return { d: d, rows: rows };
+}
+function stockValueApp() { return S.ingredients.reduce(function (s, i) { var q = stockOf(i.id); return q > 0 ? s + q * unitCost(i.id) : s; }, 0); }
+function stockCountNear(target) {
+  var tk = dkey(target), best = null, bd = 99;
+  (S.settings.stockCounts || []).forEach(function (c) { var d = Math.abs(daysBetween(c.date + 'T00:00:00', tk + 'T00:00:00')); if (d <= 3.01 && d < bd) { bd = d; best = c; } });
+  return best;
+}
+function finance(r) {
+  var R = report(r), F = { R: R, exp: {}, expTotal: 0, income: 0, purchase: 0, asset: 0, draw: 0, capital: 0 };
+  cashIn(r).forEach(function (c) {
+    if (c.kind === 'expense') { F.exp[c.category || 'Lain-lain'] = (F.exp[c.category || 'Lain-lain'] || 0) + c.amount; F.expTotal += c.amount; }
+    else if (c.kind === 'income') F.income += c.amount;
+    else if (c.kind === 'purchase') F.purchase += c.amount;
+    else if (c.kind === 'asset') F.asset += c.amount;
+    else if (c.kind === 'owner_draw') F.draw += c.amount;
+    else if (c.kind === 'capital') F.capital += c.amount;
+  });
+  var sc0 = stockCountNear(addDays(r.a, -1)), sc1 = stockCountNear(addDays(r.b, -1));
+  F.stockStart = sc0; F.stockEnd = sc1;
+  F.stockAdj = sc0 && sc1 && sc0.date < sc1.date ? sc0.value - sc1.value : null;
+  F.material = F.purchase + (F.stockAdj || 0);
+  F.gross = R.omzet - F.material;
+  F.opProfit = F.gross - F.expTotal;
+  F.net = F.opProfit + F.income;
+  F.gap = F.material - R.hpp;
+  var op = S.settings.opening || {}, opDate = op.date ? sod(new Date(op.date + 'T00:00:00')) : null;
+  F.opening = op; F.hasOpening = !!opDate;
+  var start = { tunai: +op.tunai || 0, bank: +op.bank || 0 };
+  if (opDate) {
+    if (r.a >= opDate) { var pre = cashDelta(opDate, r.a); start.tunai += pre.d.tunai; start.bank += pre.d.bank; F.beforeOpening = false; }
+    else F.beforeOpening = true;
+  } else { start = cashDelta(new Date(0), r.a).d; }
+  F.cashStart = start;
+  var fromDate = opDate && r.a < opDate ? opDate : r.a;
+  F.flow = cashDelta(fromDate, r.b);
+  F.cashEnd = { tunai: start.tunai + F.flow.d.tunai, bank: start.bank + F.flow.d.bank };
+  F.cashNow = (function () { var s = { tunai: +op.tunai || 0, bank: +op.bank || 0 }, dd = cashDelta(opDate || new Date(0), addDays(new Date(), 1)).d; return { tunai: s.tunai + dd.tunai, bank: s.bank + dd.bank }; })();
+  return F;
+}
+function recurKey(tpl) { return 'rutin:' + tpl.name + ':' + dkey(new Date()).slice(0, 7); }
+function recurDone(tpl) { var k = recurKey(tpl); return S.cash.some(function (c) { return c.refId === k; }); }
+function recordRecurring(i) {
+  var tpl = S.settings.recurringCosts[i]; if (!tpl || !(+tpl.amount > 0) || recurDone(tpl)) return false;
+  var now = new Date().toISOString();
+  S.cash.push({ id: uid('c'), at: now, kind: 'expense', category: tpl.category || 'Lain-lain', description: tpl.name + ' ' + new Date().toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }), amount: +tpl.amount, account: tpl.account || 'bank', toAccount: null, refId: recurKey(tpl), createdAt: now });
+  return true;
+}
+function lrRow(label, val, opt) {
+  opt = opt || {};
+  return '<div class="row between" style="padding:' + (opt.total ? '9px' : '5px') + ' 0;' + (opt.total ? 'border-top:1px solid #e3d6bd;font-weight:700;' : '') + (opt.indent ? 'padding-left:14px;' : '') + (opt.muted ? 'color:var(--muted);' : '') + (opt.big ? 'font-size:17px;' : '') + '"><span>' + label + '</span><span' + (opt.color ? ' style="color:' + opt.color + '"' : '') + '>' + val + '</span></div>';
+}
+function pageKeu() {
+  var r = periodRange(ui.fperiod), F = finance(r), R = F.R;
+  var periods = [['today', 'Hari ini'], ['7d', '7 hari'], ['month', 'Bulan ini'], ['lastmonth', 'Bulan lalu'], ['custom', 'Pilih tanggal']];
+  var tabs = [['lr', 'Laba rugi'], ['kas', 'Arus kas'], ['catat', 'Catatan kas'], ['rutin', 'Biaya rutin & saldo awal']];
+  var body = { lr: keuLR, kas: keuKas, catat: keuCatat, rutin: keuRutin }[ui.finTab](r, F);
+  return '<div class="page"><div class="head"><div class="col"><h1>Keuangan</h1><div class="small muted">' + esc(r.label) + '</div></div>' +
+    '<div class="row wrap no-print"><div class="seg" role="group" aria-label="Periode">' + periods.map(function (p) { return '<button data-act="fperiod" data-p="' + p[0] + '" aria-pressed="' + (ui.fperiod === p[0]) + '">' + p[1] + '</button>'; }).join('') + '</div>' +
+    '<button class="btn btn-primary" data-act="cash-new" data-k="purchase">+ Belanja bahan</button><button class="btn btn-primary" data-act="cash-new" data-k="expense">+ Biaya</button><button class="btn btn-outline" data-act="cash-new" data-k="capital">+ Uang masuk</button><button class="btn btn-outline" data-act="export-fin">' + icon('down', 18) + 'Excel</button></div></div>' +
+    (ui.fperiod === 'custom' ? '<div class="row wrap no-print"><div class="field"><label for="f-from">Dari</label><input id="f-from" class="input" type="date" data-rp="from" value="' + esc(ui.from || dkey(new Date())) + '"></div><div class="field"><label for="f-to">Sampai</label><input id="f-to" class="input" type="date" data-rp="to" value="' + esc(ui.to || dkey(new Date())) + '"></div></div>' : '') +
+    '<div class="grid g4"><div class="kpi"><span class="small muted">Omzet</span><span class="v">' + rp(R.omzet) + '</span><span class="small muted">' + R.n + ' transaksi</span></div>' +
+    '<div class="kpi"><span class="small muted">Laba kotor</span><span class="v">' + rp(F.gross) + '</span><span class="small muted">' + pct(F.gross, R.omzet) + ' dari omzet</span></div>' +
+    '<div class="kpi"><span class="small muted">Laba bersih</span><span class="v" style="color:' + (F.net >= 0 ? 'var(--ok)' : 'var(--bad)') + '">' + rp(F.net) + '</span><span class="small muted">' + pct(F.net, R.omzet) + ' dari omzet</span></div>' +
+    '<div class="kpi"><span class="small muted">Saldo kas sekarang</span><span class="v">' + rp(F.cashNow.tunai + F.cashNow.bank) + '</span><span class="small muted">tunai ' + rp(F.cashNow.tunai) + ' · bank ' + rp(F.cashNow.bank) + '</span></div></div>' +
+    (!F.hasOpening ? '<div class="alert t-warn"><div class="small bold">Saldo awal kas belum diisi</div><div style="color:var(--ink)">Isi uang tunai di laci dan saldo rekening saat mulai mencatat, supaya saldo kas akurat. <a href="#" data-act="ftab" data-t="rutin">Isi sekarang</a></div></div>' : '') +
+    '<div class="tabs" role="tablist">' + tabs.map(function (t) { return '<button role="tab" data-act="ftab" data-t="' + t[0] + '" aria-selected="' + (ui.finTab === t[0]) + '">' + t[1] + '</button>'; }).join('') + '</div>' + body + '</div>';
+}
+function keuLR(r, F) {
+  var R = F.R, cats = Object.keys(F.exp).sort(function (a, b) { return F.exp[b] - F.exp[a]; });
+  var monthTpl = (S.settings.recurringCosts || []).filter(function (x) { return +x.amount > 0; });
+  var pending = monthTpl.filter(function (x) { return !recurDone(x); });
+  var gapPct = R.hpp > 0 ? F.gap / R.hpp * 100 : 0;
+  var counts = (S.settings.stockCounts || []).slice().sort(function (a, b) { return a.date < b.date ? 1 : -1; });
+  return '<div class="grid g2"><div class="card"><h2 style="margin-bottom:8px">Laba rugi · ' + esc(r.label) + '</h2>' +
+    lrRow('Penjualan (setelah diskon &amp; hadiah)', rp(R.omzet)) +
+    '<div class="small bold" style="padding-top:6px">Biaya bahan baku</div>' +
+    lrRow('Belanja bahan (nota)', '−' + rp(F.purchase), { indent: 1, muted: 1 }) +
+    (F.stockAdj != null ? lrRow('Perubahan stok (awal ' + rp(F.stockStart.value) + ' → akhir ' + rp(F.stockEnd.value) + ')', (F.stockAdj >= 0 ? '−' : '+') + rp(Math.abs(F.stockAdj)), { indent: 1, muted: 1 }) : '') +
+    (F.material < 0 ? '<div class="small" style="color:var(--bad);padding:4px 14px">Biaya bahan minus: stok akhir lebih besar dari stok awal + belanja. Cek lagi nota belanja atau angka stok opname.</div>' : '') +
+    lrRow('Laba kotor', rp(F.gross) + ' <span class="small muted" style="font-weight:400">(' + pct(F.gross, R.omzet) + ')</span>', { total: 1 }) +
+    '<div class="small bold" style="padding-top:8px">Biaya operasional</div>' +
+    (cats.length ? cats.map(function (c) { return lrRow(esc(c), '−' + rp(F.exp[c]), { indent: 1, muted: 1 }); }).join('') : '<div class="small muted" style="padding:4px 14px">Belum ada biaya tercatat di periode ini.</div>') +
+    lrRow('Laba operasional', rp(F.opProfit), { total: 1 }) +
+    lrRow('Pendapatan lain', '+' + rp(F.income), { muted: 1 }) +
+    lrRow('Laba bersih', rp(F.net) + ' <span class="small muted" style="font-weight:400">(' + pct(F.net, R.omzet) + ')</span>', { total: 1, big: 1, color: F.net >= 0 ? 'var(--ok)' : 'var(--bad)' }) +
+    '<div class="small muted" style="margin-top:8px;line-height:1.5">Biaya bahan diambil dari nota belanja yang Anda catat, bukan dari resep. ' + (F.stockAdj != null ? 'Sudah dikoreksi dengan stok opname awal &amp; akhir periode.' : 'Untuk hasil bulanan yang lebih akurat, catat nilai stok opname di akhir bulan (kartu di samping).') + ' Beli peralatan, ambil pribadi, dan modal bukan biaya; semuanya ada di tab Arus kas.</div></div>' +
+    '<div class="col" style="gap:16px">' +
+    '<div class="card" style="display:flex;flex-direction:column;gap:8px"><h2>HPP resep vs biaya bahan nyata</h2>' +
+    lrRow('Biaya bahan nyata (laba rugi)', rp(F.material)) + lrRow('HPP resep (teori, dari penjualan)', rp(R.hpp), { muted: 1 }) +
+    lrRow('Selisih', (F.gap > 0 ? '+' : '') + rp(F.gap) + (R.hpp > 0 ? ' <span class="small muted" style="font-weight:400">(' + (F.gap > 0 ? '+' : '') + nf(gapPct, 1) + '%)</span>' : ''), { total: 1, color: Math.abs(gapPct) <= 10 ? 'var(--ok)' : 'var(--warn)' }) +
+    (R.waste ? '<div class="small muted">Bahan terbuang yang dicatat di Stok: ' + rp(R.waste) + ' (sudah termasuk di belanja).</div>' : '') +
+    '<div class="small" style="line-height:1.5">' + (F.purchase === 0 && F.stockAdj == null ? 'Belum ada belanja bahan tercatat di periode ini, jadi belum bisa dibandingkan.' :
+      F.stockAdj == null ? 'Tanpa stok opname, selisih ini masih tercampur dengan stok yang menumpuk atau terpakai. Bandingkan per bulan setelah ada stok opname.' :
+      Math.abs(gapPct) <= 10 ? 'Selisih kecil: porsi dan resep sudah sesuai kenyataan.' :
+      F.gap > 0 ? 'Bahan nyata lebih boros dari resep. Cek porsi barista/cook, bahan terbuang, harga beli yang naik, atau stok yang hilang.' : 'Bahan nyata lebih hemat dari resep. Mungkin resep perlu disesuaikan, atau ada penjualan yang belum dicatat bahannya.') + '</div></div>' +
+    '<div class="card" style="display:flex;flex-direction:column;gap:8px"><div class="row between"><h2>Stok opname (opsional)</h2><button class="btn btn-outline btn-sm" data-act="sc-new">+ Catat nilai stok</button></div>' +
+    '<div class="small muted" style="line-height:1.5">Hitung sisa bahan di akhir bulan, lalu catat nilai rupiahnya. Laba rugi memakai rumus: stok awal + belanja − stok akhir.</div>' +
+    '<div class="small">Stok awal periode: <b>' + (F.stockStart ? rp(F.stockStart.value) + '</b> (' + fmtDate(F.stockStart.date + 'T00:00:00') + ')' : '—</b>') + ' · Stok akhir: <b>' + (F.stockEnd && F.stockAdj != null ? rp(F.stockEnd.value) + '</b> (' + fmtDate(F.stockEnd.date + 'T00:00:00') + ')' : '—</b>') + '</div>' +
+    (counts.length ? counts.slice(0, 4).map(function (c) { return '<div class="row between small" style="border-top:1px solid var(--line2);padding-top:5px"><span>' + fmtDate(c.date + 'T00:00:00') + (c.note ? ' <span class="muted">· ' + esc(c.note) + '</span>' : '') + '</span><span class="row" style="gap:6px"><b>' + rp(c.value) + '</b><button class="icon-btn" style="width:28px;height:28px" aria-label="Hapus stok opname" data-act="sc-del" data-date="' + c.date + '">×</button></span></div>'; }).join('') : '') + '</div>' +
+    '<div class="card" style="display:flex;flex-direction:column;gap:8px"><h2>Biaya rutin bulan ini</h2>' +
+    (monthTpl.length ? monthTpl.map(function (x) { var i = S.settings.recurringCosts.indexOf(x), done = recurDone(x); return '<div class="row between"><span>' + esc(x.name) + ' <span class="small muted">' + rp(x.amount) + '</span></span>' + (done ? '<span class="tag t-ok">Sudah dicatat</span>' : '<button class="btn btn-outline btn-sm" data-act="rec-one" data-i="' + i + '">Catat</button>') + '</div>'; }).join('') : '<div class="small muted">Belum ada biaya rutin. Atur di tab Biaya rutin &amp; saldo awal.</div>') +
+    (pending.length > 1 ? '<button class="btn btn-primary btn-sm" style="align-self:flex-start" data-act="rec-all">Catat semua (' + pending.length + ')</button>' : '') + '</div></div></div>';
+}
+function modalStockCount() {
+  var f = ui.modal.form;
+  return '<div class="modal" role="dialog" aria-modal="true" aria-label="Stok opname"><div class="modal-head"><h2>Catat nilai stok</h2><button class="icon-btn" data-act="close" aria-label="Tutup">×</button></div><div class="modal-body">' +
+    '<div class="small muted" style="line-height:1.5">Hitung sisa bahan di dapur dan gudang (kopi, susu, gula aren, daging, roti, kemasan, dll.), kalikan dengan harga belinya, lalu jumlahkan. Lakukan di hari terakhir bulan setelah tutup, atau pagi hari pertama bulan baru sebelum buka.</div>' +
+    '<div class="grid g2"><div class="field"><label for="sc-date">Tanggal (posisi tutup hari)</label><input id="sc-date" class="input" type="date" data-sc="date" value="' + esc(f.date) + '"></div>' +
+    '<div class="field"><label for="sc-val">Nilai stok (Rp)</label><input id="sc-val" class="input" inputmode="numeric" data-sc="value" value="' + esc(f.value || '') + '"></div></div>' +
+    '<div class="row wrap"><button class="btn btn-ghost btn-sm" data-act="sc-calc">Isi dari stok di aplikasi (' + rp(stockValueApp()) + ')</button><span class="small muted">Pakai ini hanya kalau angka stok di menu Stok sudah dicocokkan dengan hitungan fisik.</span></div>' +
+    '<div class="field"><label for="sc-note">Catatan (opsional)</label><input id="sc-note" class="input" data-sc="note" value="' + esc(f.note || '') + '" placeholder="mis. opname akhir November"></div></div>' +
+    '<div class="modal-foot"><span class="grow"></span><button class="btn btn-ghost" data-act="close">Batal</button><button class="btn btn-primary" data-act="sc-save">Simpan</button></div></div>';
+}
+function keuKas(r, F) {
+  var rowsIn = [['sale_cash', 'Penjualan tunai'], ['sale_qris', 'Penjualan QRIS'], ['capital', 'Modal masuk'], ['income', 'Pendapatan lain'], ['transfer_in', 'Pindah kas masuk']];
+  var rowsOut = [['purchase', 'Belanja bahan'], ['expense', 'Biaya operasional'], ['asset', 'Beli peralatan / aset'], ['owner_draw', 'Ambil pribadi (prive)'], ['transfer_out', 'Pindah kas keluar']];
+  function line(k, label) { var v = F.flow.rows[k] || { tunai: 0, bank: 0 }; if (!v.tunai && !v.bank) return ''; return '<tr><td style="padding-left:18px">' + label + '</td><td class="right">' + rp(v.tunai) + '</td><td class="right">' + rp(v.bank) + '</td><td class="right">' + rp(v.tunai + v.bank) + '</td></tr>'; }
+  var sumIn = { tunai: 0, bank: 0 }, sumOut = { tunai: 0, bank: 0 };
+  rowsIn.forEach(function (x) { var v = F.flow.rows[x[0]]; if (v) { sumIn.tunai += v.tunai; sumIn.bank += v.bank; } });
+  rowsOut.forEach(function (x) { var v = F.flow.rows[x[0]]; if (v) { sumOut.tunai += v.tunai; sumOut.bank += v.bank; } });
+  var expected = F.cashNow.tunai, counted = parseNum(ui.cashCount), diff = ui.cashCount === '' ? null : counted - expected;
+  return '<div class="card"><h2 style="margin-bottom:6px">Arus kas · ' + esc(r.label) + '</h2>' + (F.beforeOpening ? '<div class="small" style="color:var(--warn)">Periode dimulai sebelum tanggal saldo awal (' + fmtDate(F.opening.date) + '), jadi dihitung mulai tanggal itu.</div>' : '') +
+    '<div class="tbl-wrap"><table class="tbl"><thead><tr><th></th><th class="right">Kas tunai</th><th class="right">Bank / QRIS</th><th class="right">Total</th></tr></thead><tbody>' +
+    '<tr class="bold"><td>Saldo awal</td><td class="right">' + rp(F.cashStart.tunai) + '</td><td class="right">' + rp(F.cashStart.bank) + '</td><td class="right">' + rp(F.cashStart.tunai + F.cashStart.bank) + '</td></tr>' +
+    '<tr><td class="bold" colspan="4" style="color:var(--ok)">Uang masuk</td></tr>' + rowsIn.map(function (x) { return line(x[0], x[1]); }).join('') +
+    '<tr class="bold"><td style="padding-left:18px">Total masuk</td><td class="right">' + rp(sumIn.tunai) + '</td><td class="right">' + rp(sumIn.bank) + '</td><td class="right">' + rp(sumIn.tunai + sumIn.bank) + '</td></tr>' +
+    '<tr><td class="bold" colspan="4" style="color:var(--bad)">Uang keluar</td></tr>' + rowsOut.map(function (x) { return line(x[0], x[1]); }).join('') +
+    '<tr class="bold"><td style="padding-left:18px">Total keluar</td><td class="right">' + rp(sumOut.tunai) + '</td><td class="right">' + rp(sumOut.bank) + '</td><td class="right">' + rp(sumOut.tunai + sumOut.bank) + '</td></tr>' +
+    '<tr class="bold" style="font-size:16px"><td>Saldo akhir</td><td class="right">' + rp(F.cashEnd.tunai) + '</td><td class="right">' + rp(F.cashEnd.bank) + '</td><td class="right">' + rp(F.cashEnd.tunai + F.cashEnd.bank) + '</td></tr>' +
+    '</tbody></table></div><div class="small muted" style="margin-top:6px">Arus kas menunjukkan uang yang benar-benar keluar-masuk, termasuk belanja bahan, beli peralatan, dan ambil pribadi.</div></div>' +
+    '<div class="card" style="display:flex;flex-direction:column;gap:10px"><h2>Cek uang di laci</h2><div class="small muted">Hitung uang tunai di laci, lalu bandingkan dengan catatan. Saldo tunai seharusnya: <b style="color:var(--ink)">' + rp(expected) + '</b></div>' +
+    '<div class="row wrap"><div class="field" style="flex:0 1 220px"><label for="cash-count">Uang tunai yang dihitung (Rp)</label><input id="cash-count" class="input" inputmode="numeric" data-in="cashCount" value="' + esc(ui.cashCount) + '"></div>' +
+    '<div class="col"><span class="small muted">Selisih</span><b data-calc="cc-diff" style="font-size:18px;color:' + (diff == null ? 'var(--muted)' : Math.abs(diff) < 1 ? 'var(--ok)' : 'var(--bad)') + '">' + (diff == null ? '—' : (diff > 0 ? '+' : '') + rp(diff)) + '</b></div>' +
+    '<button class="btn btn-outline btn-sm" style="align-self:flex-end" data-act="cash-adjust"' + (diff ? '' : ' disabled') + '>Catat selisih</button></div></div>';
+}
+function keuCatat(r) {
+  var list = S.cash.filter(function (c) { var x = new Date(c.at); return x >= r.a && x < r.b; }).slice().sort(function (a, b) { return new Date(b.at) - new Date(a.at); });
+  var rows = list.map(function (c) {
+    var k = CASH_KINDS[c.kind] || { short: c.kind, sign: 0 };
+    var acc = c.kind === 'transfer' ? ACCOUNTS[c.account] + ' → ' + ACCOUNTS[c.toAccount] : ACCOUNTS[c.account] || c.account;
+    return '<tr class="click" data-act="cash-edit" data-id="' + c.id + '"><td class="muted">' + fmtDate(c.at) + '</td><td><span class="tag ' + (k.sign > 0 ? 't-ok' : k.sign < 0 ? 't-warn' : 't-neutral') + '">' + esc(k.short) + '</span></td><td>' + esc(c.category || '—') + '</td><td>' + esc(c.description || '') + '</td><td class="small muted">' + esc(acc) + '</td><td class="right bold" style="color:' + (k.sign > 0 ? 'var(--ok)' : k.sign < 0 ? 'var(--bad)' : 'var(--ink)') + '">' + (k.sign > 0 ? '+' : k.sign < 0 ? '−' : '') + rp(c.amount) + '</td></tr>';
+  }).join('');
+  return '<div class="card"><div class="row between wrap" style="margin-bottom:6px"><h2>Catatan kas</h2><div class="row wrap">' + Object.keys(CASH_KINDS).map(function (k) { return '<button class="btn btn-ghost btn-sm" data-act="cash-new" data-k="' + k + '">+ ' + esc(CASH_KINDS[k].short) + '</button>'; }).join('') + '</div></div>' +
+    '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Tanggal</th><th>Jenis</th><th>Kategori</th><th>Keterangan</th><th>Akun</th><th class="right">Jumlah</th></tr></thead><tbody>' + (rows || '<tr><td colspan="6" class="empty">Belum ada catatan di periode ini.</td></tr>') + '</tbody></table></div>' +
+    '<div class="small muted" style="margin-top:6px">Penjualan tercatat otomatis dari kasir. Belanja bahan dicatat dari nota (tombol + Belanja bahan), atau otomatis dari Stok → Catat pembelian.</div></div>';
+}
+function keuRutin() {
+  var op = S.settings.opening || {};
+  var tpl = (S.settings.recurringCosts || []).map(function (c, i) {
+    return '<div class="row wrap" style="gap:6px"><input class="input input-sm" style="flex:2 1 150px" aria-label="Nama biaya" data-rc="name" data-i="' + i + '" value="' + esc(c.name) + '">' +
+      '<select class="input input-sm" style="flex:2 1 150px" aria-label="Kategori" data-rc="category" data-i="' + i + '">' + EXP_CATS.map(function (x) { return '<option' + (x === c.category ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('') + '</select>' +
+      '<input class="input input-sm" style="flex:1 1 110px" inputmode="numeric" aria-label="Jumlah per bulan" data-rc="amount" data-i="' + i + '" value="' + esc(c.amount) + '">' +
+      '<select class="input input-sm" style="flex:1 1 110px" aria-label="Dibayar dari" data-rc="account" data-i="' + i + '"><option value="tunai"' + (c.account === 'tunai' ? ' selected' : '') + '>Tunai</option><option value="bank"' + (c.account !== 'tunai' ? ' selected' : '') + '>Bank</option></select>' +
+      '<button class="icon-btn" style="width:36px;height:36px" aria-label="Hapus biaya" data-act="rc-del" data-i="' + i + '">×</button></div>';
+  }).join('');
+  return '<div class="grid g2"><div class="card" style="display:flex;flex-direction:column;gap:10px"><h2>Biaya rutin bulanan</h2><div class="small muted">Template biaya yang keluar tiap bulan. Setiap bulan tinggal tekan “Catat” di tab Laba rugi, jadi laporan memakai biaya yang benar-benar dibayar.</div>' + tpl +
+    '<button class="btn btn-dashed btn-sm" style="align-self:flex-start" data-act="rc-add">+ Tambah biaya rutin</button></div>' +
+    '<div class="card" style="display:flex;flex-direction:column;gap:10px"><h2>Saldo awal kas</h2><div class="small muted">Isi sekali saat mulai mencatat: uang tunai di laci dan saldo rekening untuk usaha pada tanggal tersebut.</div>' +
+    '<div class="grid g3"><div class="field"><label for="op-date">Tanggal</label><input id="op-date" class="input" type="date" data-op="date" value="' + esc(op.date || '') + '"></div>' +
+    '<div class="field"><label for="op-tunai">Kas tunai (Rp)</label><input id="op-tunai" class="input" inputmode="numeric" data-op="tunai" value="' + esc(op.tunai || 0) + '"></div>' +
+    '<div class="field"><label for="op-bank">Bank / QRIS (Rp)</label><input id="op-bank" class="input" inputmode="numeric" data-op="bank" value="' + esc(op.bank || 0) + '"></div></div></div></div>';
+}
+function purchaseItems(f) {
+  var items = f.items || [], sum = items.reduce(function (s, x) { return s + (+x.cost || 0); }, 0);
+  return '<div class="block" style="display:flex;flex-direction:column;gap:8px"><div class="bold">Tambah ke stok (opsional)</div><div class="small muted">Isi kalau ingin stok di aplikasi ikut bertambah. Harga per baris opsional; kalau diisi, harga bahan untuk HPP resep ikut diperbarui.</div>' +
+    items.map(function (x, i) { var ig = ing(x.ing); return '<div class="row wrap" style="gap:6px"><select class="input input-sm" style="flex:2 1 160px" aria-label="Bahan" data-pi="ing" data-i="' + i + '">' + ingOptions(x.ing, true) + '</select>' +
+      '<input class="input input-sm" style="flex:1 1 90px" inputmode="decimal" aria-label="Jumlah" placeholder="jumlah" data-pi="qty" data-i="' + i + '" value="' + esc(x.qty || '') + '"><span class="small muted" style="min-width:24px">' + esc(ig ? ig.unit : '') + '</span>' +
+      '<input class="input input-sm" style="flex:1 1 110px" inputmode="numeric" aria-label="Harga baris" placeholder="Rp (opsional)" data-pi="cost" data-i="' + i + '" value="' + esc(x.cost || '') + '">' +
+      '<button class="icon-btn" style="width:34px;height:34px" aria-label="Hapus baris" data-act="pi-del" data-i="' + i + '">×</button></div>'; }).join('') +
+    '<div class="row between"><button class="btn btn-dashed btn-sm" data-act="pi-add">+ Bahan</button>' + (sum ? '<span class="small muted">Jumlah harga baris: ' + rp(sum) + '</span>' : '') + '</div></div>';
+}
+function modalCash() {
+  var f = ui.modal.form, isNew = !f.id, k = CASH_KINDS[f.kind];
+  var kinds = Object.keys(CASH_KINDS);
+  var accSel = function (attr, val, label) { return '<div class="field"><label>' + label + '</label><select class="input" data-cf="' + attr + '">' + Object.keys(ACCOUNTS).map(function (a) { return '<option value="' + a + '"' + (a === val ? ' selected' : '') + '>' + ACCOUNTS[a] + '</option>'; }).join('') + '</select></div>'; };
+  return '<div class="modal" role="dialog" aria-modal="true" aria-label="Catatan kas"><div class="modal-head"><h2>' + (isNew ? 'Catat ' : 'Ubah ') + esc(k.label.toLowerCase()) + '</h2><button class="icon-btn" data-act="close" aria-label="Tutup">×</button></div><div class="modal-body">' +
+    (isNew ? '<div class="row wrap" style="gap:6px">' + kinds.map(function (x) { return '<button class="chip" data-act="cash-kind" data-k="' + x + '" aria-pressed="' + (f.kind === x) + '">' + esc(CASH_KINDS[x].short) + '</button>'; }).join('') + '</div>' :
+      f.kind === 'purchase' ? '<div class="small muted">Mengubah catatan belanja hanya mengubah keuangan. Stok bahan tidak ikut berubah; koreksi stok lewat menu Stok.</div>' : '') +
+    (f.kind === 'expense' ? '<div class="field"><label for="cf-cat">Kategori</label><select id="cf-cat" class="input" data-cf="category">' + EXP_CATS.map(function (x) { return '<option' + (x === f.category ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('') + '</select></div>' : '') +
+    '<div class="field"><label for="cf-desc">' + (f.kind === 'purchase' ? 'Toko / keterangan' : 'Keterangan') + '</label><input id="cf-desc" class="input" data-cf="description" value="' + esc(f.description || '') + '" placeholder="' + (f.kind === 'purchase' ? 'mis. Pasar Depok Jaya, nota susu & roti' : f.kind === 'expense' ? 'mis. isi ulang gas 12 kg' : f.kind === 'asset' ? 'mis. grinder kopi' : f.kind === 'capital' ? 'mis. tambahan modal pemilik' : '') + '"></div>' +
+    '<div class="grid g2"><div class="field"><label for="cf-amt">' + (f.kind === 'purchase' ? 'Total nota (Rp)' : 'Jumlah (Rp)') + '</label><input id="cf-amt" class="input" inputmode="numeric" data-cf="amount" data-num value="' + esc(f.amount || '') + '"></div>' +
+    '<div class="field"><label for="cf-date">Tanggal</label><input id="cf-date" class="input" type="date" data-cf="date" value="' + esc(f.date) + '"></div></div>' +
+    (f.kind === 'transfer' ? '<div class="grid g2">' + accSel('account', f.account, 'Dari') + accSel('toAccount', f.toAccount || 'bank', 'Ke') + '</div>' : accSel('account', f.account, k.sign > 0 ? 'Masuk ke' : 'Dibayar dari')) +
+    (f.kind === 'purchase' && isNew ? purchaseItems(f) : '') + '</div>' +
+    '<div class="modal-foot">' + (!isNew ? '<button class="btn btn-danger btn-sm" data-act="cash-del">Hapus</button>' : '') + '<span class="grow"></span><button class="btn btn-ghost" data-act="close">Batal</button><button class="btn btn-primary" data-act="cash-save">Simpan</button></div></div>';
+}
+function finSheets(r) {
+  var F = finance(r), R = F.R, lr = [['Laba rugi ' + S.settings.storeName, r.label], [], ['Penjualan (setelah diskon & hadiah)', R.omzet], ['Biaya bahan baku'], ['  Belanja bahan (nota)', -F.purchase]];
+  if (F.stockAdj != null) lr.push(['  Perubahan stok (awal ' + F.stockStart.value + ', akhir ' + F.stockEnd.value + ')', -Math.round(F.stockAdj)]);
+  lr.push(['Laba kotor', Math.round(F.gross)], [], ['Biaya operasional']);
+  Object.keys(F.exp).forEach(function (c) { lr.push(['  ' + c, -F.exp[c]]); });
+  lr.push(['Laba operasional', Math.round(F.opProfit)], ['Pendapatan lain', F.income], ['Laba bersih', Math.round(F.net)], [], ['Pembanding'], ['HPP resep (teori)', Math.round(R.hpp)], ['Biaya bahan nyata', Math.round(F.material)], ['Selisih', Math.round(F.gap)], ['Bahan terbuang dicatat', Math.round(R.waste)]);
+  var kas = [['Arus kas', r.label], [], ['', 'Kas tunai', 'Bank / QRIS', 'Total'], ['Saldo awal', F.cashStart.tunai, F.cashStart.bank, F.cashStart.tunai + F.cashStart.bank]];
+  [['sale_cash', 'Penjualan tunai'], ['sale_qris', 'Penjualan QRIS'], ['capital', 'Modal masuk'], ['income', 'Pendapatan lain'], ['transfer_in', 'Pindah kas masuk'], ['purchase', 'Belanja bahan'], ['expense', 'Biaya operasional'], ['asset', 'Beli peralatan'], ['owner_draw', 'Ambil pribadi'], ['transfer_out', 'Pindah kas keluar']].forEach(function (x) { var v = F.flow.rows[x[0]] || { tunai: 0, bank: 0 }; kas.push([x[1], v.tunai, v.bank, v.tunai + v.bank]); });
+  kas.push(['Saldo akhir', F.cashEnd.tunai, F.cashEnd.bank, F.cashEnd.tunai + F.cashEnd.bank]);
+  var cat = [['Tanggal', 'Jenis', 'Kategori', 'Keterangan', 'Akun', 'Ke akun', 'Jumlah']].concat(cashIn(r).map(function (c) { return [dkey(c.at), (CASH_KINDS[c.kind] || {}).label || c.kind, c.category || '', c.description || '', c.account, c.toAccount || '', (CASH_KINDS[c.kind] || { sign: 0 }).sign * c.amount || c.amount]; }));
+  return [{ name: 'Laba rugi', rows: lr }, { name: 'Arus kas', rows: kas }, { name: 'Catatan kas', rows: cat }];
+}
+
+/* -------------------------- CETAK STRUK (ESC/POS) ---------------------- */
+function asciiSafe(s) {
+  return String(s == null ? '' : s).normalize('NFKD').replace(/[̀-ͯ]/g, '')
+    .replace(/[–—−]/g, '-').replace(/[·•]/g, '-').replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/×/g, 'x').replace(/✓/g, 'v').replace(/[^\x20-\x7E\n]/g, '');
+}
+function wrapText(s, w) {
+  var words = asciiSafe(s).split(' '), out = [], cur = '';
+  words.forEach(function (x) {
+    while (x.length > w) { if (cur) { out.push(cur); cur = ''; } out.push(x.slice(0, w)); x = x.slice(w); }
+    if (!cur) cur = x; else if ((cur + ' ' + x).length <= w) cur += ' ' + x; else { out.push(cur); cur = x; }
+  });
+  if (cur) out.push(cur);
+  return out.length ? out : [''];
+}
+function lineLR(left, right, w) {
+  left = asciiSafe(left); right = asciiSafe(right);
+  var room = w - right.length - 1;
+  if (left.length <= room) return [left + Array(w - left.length - right.length + 1).join(' ') + right];
+  var parts = wrapText(left, w), last = parts.pop();
+  if (last.length <= room) return parts.concat([last + Array(w - last.length - right.length + 1).join(' ') + right]);
+  return parts.concat([last, Array(w - right.length + 1).join(' ') + right]);
+}
+function escposReceipt(t, opt) {
+  opt = opt || {};
+  var pr = S.settings.printer || {}, w = +pr.width === 80 ? 48 : 32, B = [];
+  function cmd() { for (var i = 0; i < arguments.length; i++) B.push(arguments[i]); }
+  function text(s) { s = asciiSafe(s); for (var i = 0; i < s.length; i++) B.push(s.charCodeAt(i) & 0xff); B.push(0x0a); }
+  function sep() { text(Array(w + 1).join('-')); }
+  cmd(0x1b, 0x40);
+  cmd(0x1b, 0x61, 1); cmd(0x1d, 0x21, 0x11); cmd(0x1b, 0x45, 1); text(S.settings.storeName); cmd(0x1d, 0x21, 0x00); cmd(0x1b, 0x45, 0);
+  String(pr.header || '').split('\n').filter(Boolean).forEach(function (l) { wrapText(l, w).forEach(text); });
+  if (opt.test) { text('*** UJI CETAK ***'); }
+  text('#' + pad4(t.no) + '  ' + dkey(t.at) + ' ' + fmtTime(t.at));
+  cmd(0x1b, 0x61, 0); sep();
+  t.items.forEach(function (it) {
+    lineLR(it.qty + 'x ' + it.name + (it.variantLabel ? ' ' + it.variantLabel : ''), nk(it.lineTotal), w).forEach(text);
+    if (it.modNames && it.modNames.length) wrapText('   ' + it.modNames.join(', '), w).forEach(text);
+  });
+  if (t.discounts.length) { sep(); t.discounts.forEach(function (d) { lineLR(d.label, '-' + nk(d.amount), w).forEach(text); }); }
+  sep();
+  cmd(0x1b, 0x45, 1); lineLR('TOTAL', 'Rp' + nk(t.total), w).forEach(text); cmd(0x1b, 0x45, 0);
+  lineLR(t.method === 'qris' ? 'QRIS' : 'Tunai', t.method === 'tunai' && t.cash ? 'Rp' + nk(t.cash) : 'Rp' + nk(t.total), w).forEach(text);
+  if (t.method === 'tunai' && t.cash) lineLR('Kembali', 'Rp' + nk(t.change), w).forEach(text);
+  var mem = memberById(t.memberId);
+  if (mem) {
+    sep();
+    var s = t.memberStampsAfter != null ? t.memberStampsAfter : mem.stamps, nx = nextReward(s);
+    text('Member: ' + mem.name);
+    text('Kartu stempel: ' + s + '/' + cardSize());
+    (t.vouchersIssued || []).forEach(function (l) { wrapText('Hadiah baru: ' + l, w).forEach(text); });
+    if (nx) wrapText(nx.left + ' stempel lagi: ' + nx.label, w).forEach(text);
+    wrapText('Kode ajak teman: ' + mem.code, w).forEach(text);
+  }
+  cmd(0x1b, 0x61, 1); text('');
+  wrapText(pr.footer || S.settings.tagline, w).forEach(text);
+  cmd(0x1b, 0x64, 3); cmd(0x1d, 0x56, 0x42, 0x00);
+  return new Uint8Array(B);
+}
+function bytesToB64(u8) { var s = ''; for (var i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
+function openScheme(url) { if (Native.isNative) Native.openExternal(url); else window.location.href = url; }
+function printReceipt(t, opt) {
+  var pr = S.settings.printer || {};
+  if (!pr.mode || pr.mode === 'none') { toast('Printer belum diatur. Buka Pengaturan → Printer struk.', true); return; }
+  if (pr.mode === 'rawbt') { openScheme('rawbt:base64,' + bytesToB64(escposReceipt(t, opt))); return; }
+  if (Native.isNative) { toast('Mode “Cetak lewat browser” tidak tersedia di aplikasi Android. Pilih RawBT di Pengaturan.', true); return; }
+  var wasModal = ui.modal;
+  if (!ui.modal || ui.modal.type !== 'receipt' || ui.modal.tx !== t.id) { ui.modal = { type: 'receipt', tx: t.id, fresh: false }; renderModal(); }
+  document.body.classList.add('print-receipt'); document.body.classList.toggle('paper-80', +pr.width === 80);
+  setTimeout(function () { window.print(); document.body.classList.remove('print-receipt'); if (opt && opt.test) { ui.modal = wasModal; renderModal(); } }, 50);
+}
+function testPrint() {
+  var t = S.transactions.filter(function (x) { return !x.void; }).slice(-1)[0] || { no: 0, at: new Date().toISOString(), items: [{ qty: 1, name: 'Kopi Burpi', variantLabel: 'Regular', modNames: [], lineTotal: 17000 }], discounts: [], total: 17000, method: 'qris' };
+  printReceipt(t, { test: true });
 }
 
 /* ------------------------------ PENGATURAN ----------------------------- */
@@ -1380,26 +2002,38 @@ function sField(label, key, val, opt) {
   return '<div class="field"><label for="' + id + '">' + label + '</label><input id="' + id + '" class="input" ' + (opt.num ? 'inputmode="decimal" data-num ' : '') + (opt.pct ? 'data-pct ' : '') + 'data-set="' + key + '" value="' + esc(val) + '"' + (opt.ph ? ' placeholder="' + esc(opt.ph) + '"' : '') + '></div>';
 }
 function pageSet() {
-  var s = S.settings;
-  var costs = s.fixedCosts.map(function (c, i) {
-    return '<div class="row"><input class="input" aria-label="Nama biaya" data-cost="name" data-i="' + i + '" value="' + esc(c.name) + '"><input class="input" style="width:170px" inputmode="numeric" aria-label="Jumlah per bulan" data-cost="amount" data-i="' + i + '" value="' + esc(c.amount) + '"><button class="icon-btn" aria-label="Hapus biaya" data-act="del-cost" data-i="' + i + '">×</button></div>';
-  }).join('');
+  var s = S.settings, pr = s.printer || {};
+  var midOk = +s.midRewardAt > 0 && +s.midRewardAt < cardSize();
   return '<div class="page"><div class="head"><div class="col"><h1>Pengaturan</h1><div class="small muted">Perubahan tersimpan otomatis.</div></div></div>' +
     '<div class="grid g2"><div class="card" style="display:flex;flex-direction:column;gap:12px"><h2>Toko</h2>' + sField('Nama toko', 'storeName', s.storeName) + sField('Tagline di struk', 'tagline', s.tagline) + sField('Nomor WhatsApp pemilik (untuk rekap & daftar belanja)', 'ownerWa', s.ownerWa, { ph: '08xx…' }) +
     '<div class="field"><span class="lbl">Gambar QRIS statis (dari bank)</span><div class="row">' + (s.qris ? '<img src="' + esc(s.qris) + '" alt="QRIS tersimpan" style="width:90px;height:90px;object-fit:contain;border:1px solid var(--line);border-radius:10px;background:#fff">' : '<span class="small muted">Belum ada gambar.</span>') +
     '<button class="btn btn-outline btn-sm" data-act="pick-qris">' + (s.qris ? 'Ganti' : 'Unggah gambar') + '</button>' + (s.qris ? '<button class="btn btn-danger btn-sm" data-act="del-qris">Hapus</button>' : '') + '</div></div></div>' +
-    '<div class="card" style="display:flex;flex-direction:column;gap:12px"><h2>HPP &amp; tampilan</h2><div class="grid g3">' + sField('Cadangan terbuang (%)', 'waste', nf(s.waste * 100, 1), { num: 1, pct: 1 }) + sField('Batas hijau % HPP', 'hppGreen', s.hppGreen, { num: 1 }) + sField('Batas oranye % HPP', 'hppOrange', s.hppOrange, { num: 1 }) + '</div>' +
+    '<div class="card" style="display:flex;flex-direction:column;gap:12px"><h2>Printer struk</h2>' +
+    '<div class="grid g2"><div class="field"><label for="pr-mode">Cara cetak</label><select id="pr-mode" class="input" data-pset="mode"><option value="none"' + (pr.mode === 'none' || !pr.mode ? ' selected' : '') + '>Tidak pakai printer</option><option value="rawbt"' + (pr.mode === 'rawbt' ? ' selected' : '') + '>Printer thermal Bluetooth/USB (lewat RawBT)</option>' + (Native.isNative ? '' : '<option value="browser"' + (pr.mode === 'browser' ? ' selected' : '') + '>Cetak lewat browser</option>') + '</select></div>' +
+    '<div class="field"><label for="pr-width">Lebar kertas</label><select id="pr-width" class="input" data-pset="width"><option value="58"' + (+pr.width !== 80 ? ' selected' : '') + '>58 mm (32 karakter)</option><option value="80"' + (+pr.width === 80 ? ' selected' : '') + '>80 mm (48 karakter)</option></select></div></div>' +
+    '<label class="check"><input type="checkbox" data-pset="autoPrint"' + (pr.autoPrint ? ' checked' : '') + '>Cetak otomatis setiap transaksi selesai</label>' +
+    '<div class="field"><label for="pr-head">Baris atas struk (alamat, Instagram)</label><textarea id="pr-head" class="input" rows="2" data-pset="header" placeholder="Jl. … Depok&#10;IG @burpi.id">' + esc(pr.header || '') + '</textarea></div>' +
+    '<div class="field"><label for="pr-foot">Baris bawah struk</label><input id="pr-foot" class="input" data-pset="footer" value="' + esc(pr.footer || '') + '" placeholder="' + esc(s.tagline) + '"></div>' +
+    '<div class="row wrap"><button class="btn btn-outline btn-sm" data-act="test-print"' + (pr.mode && pr.mode !== 'none' ? '' : ' disabled') + '>Uji cetak</button></div>' +
+    '<div class="small muted" style="line-height:1.5">Cara pakai printer thermal: (1) pasang aplikasi gratis <b>RawBT</b> dari Play Store di tablet, (2) sambungkan printer di pengaturan Bluetooth Android, (3) buka RawBT, pilih printernya, (4) di sini pilih “lewat RawBT”, lalu tekan Uji cetak. Cocok untuk printer ESC/POS 58/80 mm (mis. Xprinter, Panda, EPPOS).</div></div></div>' +
+    '<div class="grid g2"><div class="card" style="display:flex;flex-direction:column;gap:12px"><h2>Program stempel &amp; hadiah</h2><div class="grid g3">' +
+    sField('Min. belanja per stempel (Rp)', 'stampMin', s.stampMin, { num: 1 }) + sField('Stempel per kartu', 'cardSize', s.cardSize, { num: 1 }) + sField('Hadiah tengah di stempel ke- (0 = tidak ada)', 'midRewardAt', s.midRewardAt, { num: 1 }) +
+    sField('Hadiah berlaku (hari)', 'voucherDays', s.voucherDays, { num: 1 }) + sField('Stempel hangus kalau tidak datang (hari)', 'stampExpiryDays', s.stampExpiryDays, { num: 1 }) + '<div></div></div>' +
+    '<div class="small muted">Saat ini: ' + (midOk ? 'stempel ke-' + s.midRewardAt + ' upgrade Large gratis, ' : '') + 'stempel ke-' + cardSize() + ' satu kopi regular gratis, lalu kartu mulai lagi dari 0. Hadiah masuk ke dompet member dan bisa dipakai bersamaan.</div>' +
+    '<label class="check"><input type="checkbox" data-set="requireConsent" data-bool' + (s.requireConsent ? ' checked' : '') + '>Wajib centang izin pelanggan sebelum simpan nomor (UU PDP)</label>' +
+    '<div class="field"><label for="s-sources">Pilihan “Tahu dari mana?” (pisahkan dengan koma)</label><input id="s-sources" class="input" data-set="sources" data-list value="' + esc((s.sources || []).join(', ')) + '"></div></div>' +
+    '<div class="card" style="display:flex;flex-direction:column;gap:12px"><h2>Referral</h2><div class="grid g3">' + sField('Potongan teman baru (Rp)', 'refDiscount', s.refDiscount, { num: 1 }) + sField('Bonus stempel pengajak', 'refBonus', s.refBonus, { num: 1 }) + sField('Maks. teman per pengajak / bulan', 'refMaxPerMonth', s.refMaxPerMonth, { num: 1 }) + '</div>' +
+    '<div class="small muted" style="line-height:1.5">Kasir tidak perlu menawarkan referral ke semua orang. Kolom “Diajak teman?” cukup diisi saat pelanggan baru menyebut nama, nomor HP, atau kode temannya. Pengajak otomatis dapat stempel setelah temannya belanja pertama kali.</div>' +
+    '<h2 style="margin-top:6px">HPP &amp; tampilan</h2><div class="grid g3">' + sField('Cadangan terbuang (%)', 'waste', nf(s.waste * 100, 1), { num: 1, pct: 1 }) + sField('Batas hijau % HPP', 'hppGreen', s.hppGreen, { num: 1 }) + sField('Batas oranye % HPP', 'hppOrange', s.hppOrange, { num: 1 }) + '</div>' +
     '<label class="check"><input type="checkbox" data-set="showProfit" data-bool' + (s.showProfit ? ' checked' : '') + '>Tampilkan HPP &amp; laba di layar kasir</label>' +
     sField('Daftar belanja: beri tahu kalau stok cukup kurang dari (hari)', 'shopDays', s.shopDays, { num: 1 }) + '</div></div>' +
-    '<div class="card" style="display:flex;flex-direction:column;gap:12px"><h2>Program stempel &amp; referral</h2><div class="grid g3">' + sField('Min. belanja per stempel (Rp)', 'stampMin', s.stampMin, { num: 1 }) + sField('Masa berlaku stempel (hari)', 'stampExpiryDays', s.stampExpiryDays, { num: 1 }) + '<div></div>' +
-    sField('Potongan teman baru (Rp)', 'refDiscount', s.refDiscount, { num: 1 }) + sField('Bonus stempel pengajak', 'refBonus', s.refBonus, { num: 1 }) + sField('Maks. teman per pengajak / bulan', 'refMaxPerMonth', s.refMaxPerMonth, { num: 1 }) + '</div>' +
-    '<label class="check"><input type="checkbox" data-set="requireConsent" data-bool' + (s.requireConsent ? ' checked' : '') + '>Wajib centang izin pelanggan sebelum simpan nomor (UU PDP)</label>' +
-    '<div class="small muted">Hadiah: stempel ke-5 upgrade Large gratis (sekali per kartu), stempel ke-10 satu kopi regular gratis, lalu kartu dikurangi 10.</div></div>' +
-    '<div class="grid g2"><div class="card" style="display:flex;flex-direction:column;gap:10px"><h2>Biaya tetap per bulan</h2><div class="small muted">Dipakai untuk menghitung laba bersih di Laporan.</div>' + costs + '<button class="btn btn-dashed btn-sm" style="align-self:flex-start" data-act="add-cost">+ Tambah biaya</button></div>' +
-    '<div class="card" style="display:flex;flex-direction:column;gap:10px"><h2>Database</h2><div class="small muted">Tersimpan offline di ' + esc(DB.kind()) + '. Isi: ' + S.transactions.length + ' transaksi, ' + S.members.length + ' member, ' + S.menu.length + ' menu, ' + S.ingredients.length + ' bahan.<br>Ekspor terakhir: ' + (S.settings.lastExportAt ? fmtDate(S.settings.lastExportAt) + ' ' + fmtTime(S.settings.lastExportAt) : 'belum pernah') + '.</div>' +
+    '<div class="card" style="display:flex;flex-direction:column;gap:10px"><h2>PIN pemilik</h2><div class="small muted" style="line-height:1.5">Dipakai untuk: membatalkan &amp; memulihkan transaksi, menghapus &amp; memulihkan hadiah, memberi hadiah manual, mengubah stempel, impor database, dan menghapus/mereset data. Membatalkan transaksi, impor, dan reset selalu minta PIN. Aksi kecil lain (stempel, hadiah) tidak ditanya ulang selama 2 menit setelah PIN benar.</div>' +
+    '<div class="row wrap"><span class="tag ' + (s.ownerPin ? 't-ok' : 't-warn') + '">' + (s.ownerPin ? 'PIN aktif' : 'Belum dibuat') + '</span><button class="btn btn-outline btn-sm" data-act="pin-change">' + (s.ownerPin ? 'Ganti PIN' : 'Buat PIN') + '</button></div>' +
+    '<div class="small muted">Saat PIN dibuat, muncul kode pemulihan sekali. Simpan kode itu; dipakai lewat tombol “Lupa PIN?” kalau PIN terlupa.</div></div>' +
+    '<div class="card" style="display:flex;flex-direction:column;gap:10px"><h2>Database</h2><div class="small muted">Tersimpan offline di ' + esc(DB.kind()) + '. Isi: ' + S.transactions.length + ' transaksi, ' + S.members.length + ' member, ' + S.cash.length + ' catatan kas, ' + S.menu.length + ' menu, ' + S.ingredients.length + ' bahan.<br>Ekspor terakhir: ' + (S.settings.lastExportAt ? fmtDate(S.settings.lastExportAt) + ' ' + fmtTime(S.settings.lastExportAt) : 'belum pernah') + '.</div>' +
     '<div class="small">File ekspor (.zip) berisi database SQLite, CSV per tabel, JSON, dan struktur tabel untuk PostgreSQL. Simpan ke Google Drive minimal seminggu sekali. File yang sama bisa diimpor kembali, atau dipindah ke sistem online nanti.</div>' +
     '<div class="row wrap"><button class="btn btn-primary btn-sm" data-act="export-db">Ekspor database (.zip)</button><button class="btn btn-outline btn-sm" data-act="restore">Impor dari file</button></div>' +
-    '<div class="row wrap"><button class="btn btn-ghost btn-sm" data-act="clear-data">Mulai jualan sungguhan (hapus transaksi &amp; member contoh)</button><button class="btn btn-danger btn-sm" data-act="reset-demo">Reset ke data contoh</button></div><div class="small muted">BURPI POS v' + APP_VERSION + ' · skema database v' + SCHEMA_VERSION + '</div></div></div></div>';
+    '<div class="row wrap"><button class="btn btn-ghost btn-sm" data-act="clear-data">Mulai jualan sungguhan (hapus data contoh)</button><button class="btn btn-danger btn-sm" data-act="reset-demo">Reset ke data contoh</button></div><div class="small muted">BURPI POS v' + APP_VERSION + ' · skema database v' + SCHEMA_VERSION + '</div></div></div>';
 }
 
 /* -------------------------------- MODALS ------------------------------- */
@@ -1427,37 +2061,27 @@ var MODALS = {
     var disc = t.discounts.map(function (d) { return '<div class="row between small" style="color:var(--ok)"><span>' + esc(d.label) + '</span><span>−' + nk(d.amount) + '</span></div>'; }).join('');
     var waLink = phone && normPhone(phone).length >= 9 ? 'https://wa.me/' + waNum(phone) + '?text=' + encodeURIComponent(receiptText(t)) : '';
     return '<div class="modal" role="dialog" aria-modal="true" aria-label="Struk"><div class="modal-head"><h2>' + (ui.modal.fresh ? 'Pembayaran berhasil' : 'Struk #' + pad4(t.no)) + '</h2><button class="icon-btn" data-act="close" aria-label="Tutup">×</button></div><div class="modal-body">' +
+      (t.void ? '<div class="alert t-bad no-print"><div class="bold">Transaksi dibatalkan</div><div style="color:var(--ink)">' + fmtDate(t.voidAt) + ' ' + fmtTime(t.voidAt) + (t.voidReason ? ' · ' + esc(t.voidReason) : '') + '. Tidak dihitung di laporan. Stok, stempel, dan hadiah sudah dikembalikan.</div></div>' : '') +
       '<div class="receipt"><div class="bold" style="font-size:18px;color:var(--blue);text-align:center">' + esc(S.settings.storeName) + '</div><div class="small muted" style="text-align:center">#' + pad4(t.no) + ' · ' + fmtDate(t.at) + ' ' + fmtTime(t.at) + ' · ' + (t.method === 'qris' ? 'QRIS' : 'Tunai') + '</div>' +
       '<div style="border-top:1px dashed #d9cbb0;margin:4px 0"></div>' + items + disc + '<div style="border-top:1px dashed #d9cbb0;margin:4px 0"></div><div class="row between bold" style="font-size:17px"><span>Total</span><span>' + rp(t.total) + '</span></div>' +
       (t.method === 'tunai' && t.cash ? '<div class="row between small"><span>Tunai ' + rp(t.cash) + '</span><span>Kembali ' + rp(t.change) + '</span></div>' : '') +
-      (mem ? '<div style="background:var(--cream);border-radius:10px;padding:10px;margin-top:6px" class="col"><span class="bold">' + esc(mem.name) + ' · stempel ' + (t.memberStampsAfter != null ? t.memberStampsAfter : mem.stamps) + '/10</span>' + stampBar(t.memberStampsAfter != null ? t.memberStampsAfter : mem.stamps) + '<span class="small">Kode referral: <b>' + esc(mem.code) + '</b></span></div>' : '') +
+      (mem ? '<div style="background:var(--cream);border-radius:10px;padding:10px;margin-top:6px" class="col"><span class="bold">' + esc(mem.name) + ' · kartu ' + (t.memberStampsAfter != null ? t.memberStampsAfter : mem.stamps) + '/' + cardSize() + '</span>' + stampBar(t.memberStampsAfter != null ? t.memberStampsAfter : mem.stamps) + ((t.vouchersIssued || []).length ? '<span class="small bold" style="color:var(--ok)">Hadiah baru: ' + esc(t.vouchersIssued.join(', ')) + '</span>' : '') + '<span class="small">Kode ajak teman: <b>' + esc(mem.code) + '</b></span></div>' : '') +
       (t.referralTo ? '<div class="small" style="color:var(--ok)">' + esc(t.referralTo) + ' mendapat +' + S.settings.refBonus + ' stempel dari referral.</div>' : '') +
       '<div class="small muted" style="text-align:center;margin-top:4px">' + esc(S.settings.tagline) + '</div></div>' +
       (!mem ? '<div class="field no-print"><label for="rc-wa">Kirim struk ke nomor WhatsApp (opsional)</label><input id="rc-wa" class="input" type="tel" data-in="rc-wa" value="' + esc(phone) + '" placeholder="08xx…"></div>' : '') + '</div>' +
-      '<div class="modal-foot">' + (!ui.modal.fresh ? '<button class="btn btn-danger btn-sm" data-act="void-tx" data-id="' + t.id + '">Batalkan transaksi</button>' : '') + '<span class="grow"></span>' + (Native.isNative ? '' : '<button class="btn btn-ghost" data-act="print-receipt">Cetak</button>') +
+      '<div class="modal-foot">' + (t.void ? '<button class="btn btn-outline btn-sm" data-act="restore-tx" data-id="' + t.id + '">Pulihkan transaksi</button>' : !ui.modal.fresh ? '<button class="btn btn-danger btn-sm" data-act="void-tx" data-id="' + t.id + '">Batalkan transaksi</button>' : '') + '<span class="grow"></span><button class="btn btn-ghost" data-act="print-receipt" data-id="' + t.id + '">Cetak</button>' +
       '<a class="btn btn-outline" id="wa-receipt" target="_blank" rel="noopener" href="' + esc(waLink || '#') + '"' + (waLink ? '' : ' aria-disabled="true" style="opacity:.45;pointer-events:none"') + '>Kirim WA</a><button class="btn btn-primary" data-act="close">' + (ui.modal.fresh ? 'Transaksi baru' : 'Tutup') + '</button></div></div>';
   },
   menu: function () { return modalMenu(); },
+  cash: function () { return modalCash(); },
   ing: function () { return modalIng(); },
   buy: function () { return modalBuy(); },
   batch: function () { return modalBatch(); },
-  member: function () {
-    var d = ui.draft, m = S.members.filter(function (x) { return x.id === d.id; })[0]; if (!m) return '';
-    var ref = S.members.filter(function (x) { return x.id === m.referredBy; })[0];
-    var invited = S.members.filter(function (x) { return x.referredBy === m.id; });
-    var txs = S.transactions.filter(function (t) { return t.memberId === m.id && !t.void; });
-    var av = rewardsAvail(d);
-    var remind = 'Halo ' + m.name + '! Stempel ' + S.settings.storeName + ' kamu ' + d.stamps + '/10' + (m.lastStampAt ? ', berlaku sampai ' + fmtDate(addDays(m.lastStampAt, S.settings.stampExpiryDays)) : '') + '. ' + (av.r10 ? 'Kamu sudah bisa tukar 1 kopi gratis. ' : av.r5 ? 'Kamu bisa upgrade ke Large gratis. ' : (10 - d.stamps) + ' kunjungan lagi dapat kopi gratis. ') + 'Mampir yuk! ' + S.settings.tagline;
-    return '<div class="modal" role="dialog" aria-modal="true" aria-label="Detail member"><div class="modal-head"><h2>' + esc(m.name) + '</h2><button class="icon-btn" data-act="close" aria-label="Tutup">×</button></div><div class="modal-body">' +
-      '<div class="grid g2"><div class="field"><label for="m-name">Nama</label><input id="m-name" class="input" data-bind="name" value="' + esc(d.name) + '"></div><div class="field"><label for="m-phone">WhatsApp</label><input id="m-phone" class="input" type="tel" data-bind="phone" value="' + esc(d.phone) + '"></div></div>' +
-      '<div class="member-box"><div class="row between"><span class="bold">Stempel: <span data-calc="mst">' + d.stamps + '</span>/10</span><div class="row"><button class="icon-btn" data-act="m-stamp" data-v="-1" aria-label="Kurangi stempel">−</button><button class="icon-btn" data-act="m-stamp" data-v="1" aria-label="Tambah stempel">+</button></div></div>' + stampBar(d.stamps) +
-      '<div class="small muted">' + (av.r10 ? 'Bisa tukar kopi regular gratis.' : av.r5 ? 'Bisa pakai upgrade Large gratis.' : 'Belum ada hadiah yang bisa ditukar.') + (m.lastStampAt ? ' Stempel berlaku sampai ' + fmtDate(addDays(m.lastStampAt, S.settings.stampExpiryDays)) + '.' : '') + '</div></div>' +
-      '<div class="grid g2 small"><div class="col"><span class="muted">Kode referral</span><b>' + esc(m.code) + '</b></div><div class="col"><span class="muted">Diajak oleh</span><span>' + esc(ref ? ref.name : '—') + (m.pendingReferral ? ' (belum belanja)' : '') + '</span></div>' +
-      '<div class="col"><span class="muted">Kunjungan / total belanja</span><span>' + (m.visits || 0) + 'x · ' + rp(m.spend || 0) + '</span></div><div class="col"><span class="muted">Teman yang diajak</span><span>' + (invited.length ? esc(invited.map(function (x) { return x.name; }).join(', ')) : '—') + '</span></div>' +
-      '<div class="col"><span class="muted">Terakhir datang</span><span>' + (m.lastVisit ? fmtDate(m.lastVisit) : '—') + '</span></div><div class="col"><span class="muted">Transaksi tercatat</span><span>' + txs.length + '</span></div></div>' +
-      '<a class="btn btn-outline" target="_blank" rel="noopener" href="https://wa.me/' + waNum(m.phone) + '?text=' + encodeURIComponent(remind) + '">Kirim pengingat via WhatsApp</a></div>' +
-      '<div class="modal-foot"><button class="btn btn-danger btn-sm" data-act="delete-member">Hapus member</button><span class="grow"></span><button class="btn btn-ghost" data-act="close">Batal</button><button class="btn btn-primary" data-act="save-member">Simpan</button></div></div>';
-  },
+  member: function () { return modalMember(); },
+  pin: function () { return modalPin(); },
+  pincode: function () { return modalPinCode(); },
+  pinforgot: function () { return modalPinForgot(); },
+  stockcount: function () { return modalStockCount(); },
   confirm: function () {
     var m = ui.modal;
     return '<div class="modal" role="alertdialog" aria-modal="true" aria-label="Konfirmasi"><div class="modal-head"><h2>' + esc(m.title) + '</h2></div><div class="modal-body"><div>' + esc(m.text) + '</div></div><div class="modal-foot"><span class="grow"></span><button class="btn btn-ghost" data-act="' + (m.back ? 'confirm-back' : 'close') + '">Batal</button><button class="btn ' + (m.danger ? 'btn-danger' : 'btn-primary') + '" data-act="confirm-yes">' + esc(m.yes || 'Ya') + '</button></div></div>';
@@ -1465,8 +2089,10 @@ var MODALS = {
   welcome: function () {
     return '<div class="modal" role="dialog" aria-modal="true" aria-label="Selamat datang"><div class="modal-head"><h2>Selamat datang di BURPI POS</h2></div><div class="modal-body" style="font-size:14px;line-height:1.55">' +
       '<div>Ini versi uji coba. Sudah terisi <b>data contoh</b>: menu dan resep dari ringkasan BURPI, stok, 8 member, dan transaksi 7 hari terakhir. Jadi laporan dan peringatan stok langsung terlihat.</div>' +
-      '<div>Coba alurnya: tambah menu → masukkan nomor member (misalnya <b>0812 3456 2231</b> untuk Rina, atau <b>0857 1234 9012</b> untuk Dimas yang sudah punya 10 stempel) → Bayar.</div>' +
-      '<div>Untuk mencoba referral: masukkan nomor baru, daftarkan, lalu isi kode <b>RINA31</b>.</div>' +
+      '<div>Coba alurnya: tambah menu → masukkan nomor member, misalnya <b>0812 3456 2231</b> (Rina) atau <b>0857 1234 9012</b> (Dimas, punya 2 hadiah: kopi gratis &amp; upgrade Large) → ketuk hadiahnya → Bayar.</div>' +
+      '<div>Coba referral: masukkan nomor baru, daftarkan, lalu di kolom “Diajak teman?” isi <b>RINA31</b> atau nomor Rina.</div>' +
+      '<div>Menu <b>Keuangan</b> berisi laba rugi (dari nota belanja nyata) dan arus kas. Cetak struk ke printer thermal diatur di Pengaturan → Printer struk.</div>' +
+      '<div>Membatalkan transaksi, menghapus hadiah, dan mengubah stempel perlu <b>PIN pemilik</b>. Saat pertama diminta, Anda akan diminta membuat PIN.</div>' +
       '<div class="muted">Semua data tersimpan offline di database perangkat ini. Ekspor rutin lewat Pengaturan → Ekspor database. Kalau sudah siap jualan sungguhan, buka Pengaturan → “Mulai jualan sungguhan”.</div></div>' +
       '<div class="modal-foot"><span class="grow"></span><button class="btn btn-primary" data-act="close">Mulai coba</button></div></div>';
   }
@@ -1518,14 +2144,14 @@ function act(a, ds, el) {
     case 'inc': case 'dec':
       ui.cart = ui.cart.map(function (c) { if (c.key === ds.key) c.qty += a === 'inc' ? 1 : -1; return c; }).filter(function (c) { return c.qty > 0; }); render(); break;
     case 'mod': ui.cart.forEach(function (c) { if (c.key === ds.key) { var k = c.mods.indexOf(ds.mod); if (k >= 0) c.mods.splice(k, 1); else c.mods.push(ds.mod); } }); render(); break;
-    case 'clear-cart': ui.cart = []; ui.rewards = { r5: false, r10: false }; render(); break;
+    case 'clear-cart': ui.cart = []; render(); break;
     case 'cart-toggle': ui.showCart = !ui.showCart; render(); break;
     case 'lookup':
       var ph = normPhone(ui.wa); ui.lookupMsg = '';
       if (ph.length < 9) { ui.lookupMsg = 'Nomor terlalu pendek.'; render(); break; }
       m = S.members.filter(function (x) { return normPhone(x.phone) === ph; })[0];
-      if (m) { ui.member = m.id; ui.rewards = { r5: false, r10: false }; if (checkExpiry(m)) toast('Stempel ' + m.name + ' sudah kedaluwarsa dan direset.'); }
-      else ui.reg = { phone: ph, name: '', ref: '', consent: false };
+      if (m) { ui.member = m.id; ui.vouchers = memberVouchers(m).filter(function (v) { return v.type === 'referral_new'; }).map(function (v) { return v.id; }); if (checkExpiry(m)) toast('Stempel kartu ' + m.name + ' sudah hangus karena lama tidak datang.'); }
+      else ui.reg = { phone: ph, name: '', ref: '', consent: false, source: '' };
       render(); if (ui.reg) setTimeout(function () { var x = document.getElementById('reg-name'); if (x) x.focus(); }, 0); break;
     case 'cancel-reg': ui.reg = null; ui.lookupMsg = ''; render(); break;
     case 'register':
@@ -1534,29 +2160,47 @@ function act(a, ds, el) {
       if (S.settings.requireConsent && !r.consent) { ui.lookupMsg = 'Minta izin pelanggan dulu, lalu centang.'; render(); break; }
       var refM = null;
       if (r.ref.trim()) {
-        refM = S.members.filter(function (x) { return x.code === r.ref.trim().toUpperCase(); })[0];
-        if (!refM) { ui.lookupMsg = 'Kode referral tidak ditemukan.'; render(); break; }
-        if (referralCountThisMonth(refM.id) >= S.settings.refMaxPerMonth) { ui.lookupMsg = 'Kode ' + refM.code + ' sudah mencapai batas ' + S.settings.refMaxPerMonth + ' teman bulan ini.'; render(); break; }
+        refM = findReferrer(r.ref);
+        if (!refM) { ui.lookupMsg = 'Teman dengan kode/nomor/nama itu belum terdaftar sebagai member.'; render(); break; }
+        if (normPhone(refM.phone) === r.phone) { ui.lookupMsg = 'Tidak bisa memakai nomor sendiri.'; render(); break; }
+        if (referralCountThisMonth(refM.id) >= S.settings.refMaxPerMonth) { ui.lookupMsg = refM.name + ' sudah mencapai batas ' + S.settings.refMaxPerMonth + ' teman bulan ini.'; render(); break; }
       }
-      m = { id: uid('m'), name: r.name.trim(), phone: r.phone, code: '', stamps: 0, used5: false, lastStampAt: null, lastVisit: null, visits: 0, spend: 0, createdAt: new Date().toISOString(), referredBy: refM ? refM.id : null, pendingReferral: !!refM, consent: !!r.consent || !S.settings.requireConsent };
-      m.code = makeCode(m.name, m.phone, S.members); S.members.push(m); DB.save();
-      ui.member = m.id; ui.reg = null; ui.wa = ''; toast('Member ' + m.name + ' terdaftar. Kode referral: ' + m.code); render(); break;
-    case 'detach': ui.member = null; ui.rewards = { r5: false, r10: false }; ui.wa = ''; render(); break;
-    case 'reward': ui.rewards[ds.r] = !ui.rewards[ds.r]; render(); break;
+      m = { id: uid('m'), name: r.name.trim(), phone: r.phone, code: '', stamps: 0, lifetimeStamps: 0, cardsCompleted: 0, lastStampAt: null, lastVisit: null, visits: 0, spend: 0, createdAt: new Date().toISOString(), referredBy: refM ? refM.id : null, pendingReferral: !!refM, consent: !!r.consent || !S.settings.requireConsent, source: r.source || (refM ? 'Teman / keluarga' : '') };
+      m.code = makeCode(m.name, m.phone, S.members); S.members.push(m);
+      ui.vouchers = [];
+      if (refM && +S.settings.refDiscount > 0) ui.vouchers.push(issueVoucher(m, 'referral_new', 'Diajak ' + refM.name, +S.settings.refDiscount).id);
+      DB.save();
+      ui.member = m.id; ui.reg = null; ui.wa = ''; toast('Member ' + m.name + ' terdaftar.' + (refM ? ' Potongan referral siap dipakai.' : '')); render(); break;
+    case 'reg-source': ui.reg.source = ui.reg.source === ds.v ? '' : ds.v; render(); break;
+    case 'detach': ui.member = null; ui.vouchers = []; ui.wa = ''; render(); break;
+    case 'voucher': var vi = ui.vouchers.indexOf(ds.id); if (vi >= 0) ui.vouchers.splice(vi, 1); else ui.vouchers.push(ds.id); render(); break;
     case 'pay': if (!ui.cart.length) break; ui.modal = { type: 'pay', method: 'qris', cash: 0 }; renderModal(); break;
     case 'pay-method': ui.modal.method = ds.m; renderModal(); if (ds.m === 'tunai') setTimeout(function () { var x = document.getElementById('cash-in'); if (x) x.focus(); }, 0); break;
     case 'cash-quick': ui.modal.cash = +ds.v; renderModal(); break;
     case 'complete':
       t = cartCalc(); if (ui.modal.method === 'tunai' && (ui.modal.cash || 0) < t.total) { toast('Uang diterima kurang dari total.', true); break; }
       completeSale(ui.modal.method, ui.modal.cash || 0); break;
-    case 'print-receipt': document.body.classList.add('print-receipt'); window.print(); setTimeout(function () { document.body.classList.remove('print-receipt'); }, 500); break;
+    case 'print-receipt': var pt = S.transactions.filter(function (x) { return x.id === ds.id; })[0]; if (pt) printReceipt(pt); break;
+    case 'test-print': testPrint(); break;
     case 'show-tx': ui.modal = { type: 'receipt', tx: ds.id, fresh: false }; renderModal(); break;
     case 'void-tx':
-      var txid = ds.id;
-      confirmBox('Batalkan transaksi?', 'Transaksi ini tidak dihitung lagi di laporan. Stok bahan tidak dikembalikan otomatis; koreksi lewat Stok kalau perlu. Stempel member tidak berubah.', 'Batalkan transaksi', function () {
-        var x = S.transactions.filter(function (y) { return y.id === txid; })[0]; if (x) { x.void = true; x.voidAt = new Date().toISOString(); DB.save(); toast('Transaksi #' + pad4(x.no) + ' dibatalkan.'); }
-        ui.modal = null; render();
-      }, true); break;
+      var vt = txById(ds.id); if (!vt) break;
+      var used = txIssuedUsed(vt), mt = memberById(vt.memberId);
+      var effects = ['Tidak dihitung di laporan dan keuangan', 'Bahan dikembalikan ke stok'];
+      if (mt && vt.stampsEarned) effects.push('Stempel ' + esc(mt.name) + ' dikurangi ' + vt.stampsEarned);
+      if (vt.discounts.some(function (d) { return d.voucherId; })) effects.push('Hadiah yang dipakai kembali ke member');
+      if (vt.referralMemberId) effects.push('Bonus referral untuk ' + esc(vt.referralTo || 'pengajak') + ' ditarik');
+      withPin({ title: 'Batalkan transaksi #' + pad4(vt.no) + ' · ' + rp(vt.total) + '?', danger: true, always: true, yes: 'Batalkan transaksi',
+        text: '<ul style="margin:0;padding-left:18px">' + effects.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul>' + (used.length ? '<div class="small" style="color:var(--bad);margin-top:6px">Perhatian: hadiah dari transaksi ini (' + esc(used.map(function (v) { return v.label; }).join(', ')) + ') sudah dipakai di transaksi lain, jadi tidak bisa ditarik.</div>' : '') + '<div class="small muted" style="margin-top:6px">Transaksi tidak dihapus dan bisa dipulihkan dari Laporan.' + (vt.method === 'tunai' ? ' Kalau uang dikembalikan ke pelanggan, uang di laci ikut berkurang ' + rp(vt.total) + '.' : '') + '</div>',
+        reasons: ['Salah input', 'Pelanggan batal', 'Pembayaran gagal', 'Latihan / tes'],
+        fn: function (reason) { voidTx(vt, reason); DB.save(); ui.modal = { type: 'receipt', tx: vt.id, fresh: false }; render(); renderModal(); toast('Transaksi #' + pad4(vt.no) + ' dibatalkan.'); } });
+      break;
+    case 'restore-tx':
+      var rt = txById(ds.id); if (!rt) break;
+      withPin({ title: 'Pulihkan transaksi #' + pad4(rt.no) + '?', yes: 'Pulihkan',
+        text: 'Transaksi dihitung lagi di laporan, bahan dipotong dari stok, dan stempel/hadiah member dipasang kembali.' + (rt.voidReason ? '<div class="small muted" style="margin-top:6px">Alasan dibatalkan: ' + esc(rt.voidReason) + '</div>' : ''),
+        fn: function () { var notes = unvoidTx(rt); DB.save(); ui.modal = { type: 'receipt', tx: rt.id, fresh: false }; render(); renderModal(); toast('Transaksi #' + pad4(rt.no) + ' dipulihkan.' + (notes.length ? ' Catatan: ' + notes.join('; ') : ''), !!notes.length); } });
+      break;
     case 'close': ui.modal = null; ui.draft = null; renderModal(); if (ui.page === 'kasir') render(); break;
     case 'overlay': break;
     case 'confirm-yes': var fn = ui.modal.fn; fn(); break;
@@ -1590,12 +2234,14 @@ function act(a, ds, el) {
     case 'stok-tab': ui.stokTab = ds.t; render(); break;
     case 'buy':
       var bi = ds.id ? ing(ds.id) : S.ingredients.filter(function (x) { return x.type !== 'prep'; })[0];
-      ui.modal = { type: 'buy', form: { ing: bi.id, qty: 0, total: 0, supplier: bi.supplier || '' } }; renderModal(); break;
+      ui.modal = { type: 'buy', form: { ing: bi.id, qty: 0, total: 0, supplier: bi.supplier || '', account: 'tunai' } }; renderModal(); break;
     case 'save-buy':
       var f = ui.modal.form; i = ing(f.ing);
       if (!(f.qty > 0) || !(f.total > 0)) { toast('Isi jumlah dan total bayar.', true); break; }
       var old = i.price; i.stock = (+i.stock || 0) + f.qty; i.price = Math.round(f.total / f.qty * 100) / 100; if (f.supplier) i.supplier = f.supplier;
-      S.logs.push({ id: uid('l'), type: 'purchase', at: new Date().toISOString(), ing: i.id, qty: f.qty, cost: f.total, note: (f.supplier ? f.supplier + ' · ' : '') + 'harga ' + nf(old, 2) + ' → ' + nf(i.price, 2) + '/' + i.unit });
+      var lid = uid('l'), nowIso = new Date().toISOString();
+      S.logs.push({ id: lid, type: 'purchase', at: nowIso, ing: i.id, qty: f.qty, cost: f.total, note: (f.supplier ? f.supplier + ' · ' : '') + 'harga ' + nf(old, 2) + ' → ' + nf(i.price, 2) + '/' + i.unit });
+      S.cash.push({ id: uid('c'), at: nowIso, kind: 'purchase', category: 'Belanja bahan', description: i.name + ' ' + nf(f.qty, 0) + ' ' + i.unit + (f.supplier ? ' · ' + f.supplier : ''), amount: f.total, account: f.account || 'tunai', toAccount: null, refId: lid, createdAt: nowIso });
       DB.save(); ui.modal = null; render(); toast('Pembelian ' + i.name + ' dicatat. Stok +' + nf(f.qty, 0) + ' ' + i.unit + '.'); break;
     case 'new-ing':
       var tp = ds.t;
@@ -1629,38 +2275,125 @@ function act(a, ds, el) {
 
     /* member */
     case 'mfilter': ui.memberFilter = ds.f; render(); break;
-    case 'open-member': ui.draft = clone(S.members.filter(function (x) { return x.id === ds.id; })[0]); ui.modal = { type: 'member' }; renderModal(); break;
-    case 'm-stamp': ui.draft.stamps = Math.max(0, (ui.draft.stamps || 0) + (+ds.v)); renderModal(); break;
+    case 'open-member': var om = memberById(ds.id); ui.draft = { id: om.id, name: om.name, phone: om.phone, source: om.source || '' }; ui.modal = { type: 'member', gv: { type: 'free_coffee', value: 5000 } }; renderModal(); break;
+    case 'm-stamp':
+      var dir = +ds.v;
+      withPin({ title: dir > 0 ? 'Tambah 1 stempel' : 'Kurangi 1 stempel', back: ui.modal, fn: function () {
+        var sm = memberById(ui.draft.id);
+        if (dir > 0) { var got = addStamps(sm, 1); if (got.length) toast('Kartu mencapai hadiah: ' + got.map(function (v) { return v.label; }).join(', ')); }
+        else sm.stamps = Math.max(0, (sm.stamps || 0) - 1);
+        DB.save(); renderModal(); } });
+      break;
+    case 'give-voucher':
+      var gm = memberById(ui.draft.id), gv = ui.modal.gv || {};
+      if (gv.type === 'discount' && !(parseNum(gv.value) > 0)) { toast('Isi nilai potongan.', true); break; }
+      withPin({ title: 'Beri hadiah ke ' + gm.name, back: ui.modal, fn: function () {
+        issueVoucher(gm, gv.type || 'free_coffee', 'Diberikan manual', gv.type === 'discount' ? parseNum(gv.value) : 0); DB.save(); renderModal(); toast('Hadiah ditambahkan ke ' + gm.name + '.'); } });
+      break;
+    case 'void-voucher':
+      var vv = S.vouchers.filter(function (x) { return x.id === ds.id; })[0]; if (!vv) break;
+      withPin({ title: 'Hapus hadiah “' + vv.label + '”?', danger: true, yes: 'Hapus hadiah', back: ui.modal,
+        text: 'Pakai ini hanya untuk hadiah yang salah diberikan. Untuk klaim hadiah, pakai lewat Kasir. Hadiah yang dihapus masih bisa dipulihkan dari riwayat.',
+        reasons: ['Salah diberikan', 'Diganti hadiah lain', 'Permintaan pelanggan'],
+        fn: function (reason) { vv.voidAt = new Date().toISOString(); vv.voidReason = reason; ui.vouchers = ui.vouchers.filter(function (x) { return x !== vv.id; }); DB.save(); renderModal(); toast('Hadiah dihapus.'); } });
+      break;
+    case 'restore-voucher':
+      var rv = S.vouchers.filter(function (x) { return x.id === ds.id; })[0]; if (!rv) break;
+      var expired = new Date(rv.expiresAt) <= new Date();
+      withPin({ title: 'Pulihkan hadiah “' + rv.label + '”?', yes: 'Pulihkan', back: ui.modal,
+        text: 'Hadiah kembali aktif di dompet member.' + (expired ? ' Masa berlakunya diperpanjang ' + (+S.settings.voucherDays || 30) + ' hari dari hari ini.' : ''),
+        fn: function () { rv.voidAt = null; rv.voidReason = null; if (new Date(rv.expiresAt) <= new Date()) rv.expiresAt = addDays(new Date(), +S.settings.voucherDays || 30).toISOString(); DB.save(); renderModal(); toast('Hadiah dipulihkan.'); } });
+      break;
+    case 'pin-ok': pinOk(); break;
+    case 'pin-cancel': ui.modal = ui.modal.back || null; renderModal(); break;
+    case 'pin-reason': ui.modal.reason = ds.v; ui.modal.err = ''; renderModal(); if (ds.v === 'Lainnya') setTimeout(function () { var o = document.getElementById('pin-other'); if (o) o.focus(); }, 30); break;
+    case 'pin-change':
+      if (!S.settings.ownerPin) withPin({ title: 'Buat PIN pemilik', yes: 'Simpan PIN', create: true, fn: function () { render(); } });
+      else withPin({ title: 'Masukkan PIN lama', always: true, fn: function () { withPin({ title: 'PIN baru', yes: 'Simpan PIN', create: true, fn: function () { render(); toast('PIN diganti.'); } }); } });
+      break;
+    case 'pin-forgot': ui.modal = { type: 'pinforgot', rec: '', err: '', back: ui.modal.back, o: ui.modal.o }; renderModal(); break;
+    case 'pin-recover':
+      var pf = ui.modal, rc = String(pf.rec || '').trim().toUpperCase().replace(/\s/g, '');
+      if (rc.length === 8) rc = rc.slice(0, 4) + '-' + rc.slice(4);
+      if (pinHash(rc) !== S.settings.pinRecovery) { pf.err = 'Kode pemulihan salah.'; renderModal(); break; }
+      withPin({ title: 'Buat PIN baru', yes: 'Simpan PIN', create: true, back: pf.back, fn: function () { render(); toast('PIN baru disimpan. Silakan ulangi aksi tadi.'); } });
+      break;
+    case 'pincode-done': ui.modal = ui.modal.back || null; render(); renderModal(); break;
     case 'save-member':
       var dmm = ui.draft, ph2 = normPhone(dmm.phone);
       if (!dmm.name.trim()) { toast('Nama tidak boleh kosong.', true); break; }
       if (ph2.length < 9) { toast('Nomor WhatsApp tidak valid.', true); break; }
       if (S.members.some(function (x) { return x.id !== dmm.id && normPhone(x.phone) === ph2; })) { toast('Nomor ini sudah dipakai member lain.', true); break; }
-      var mm = S.members.filter(function (x) { return x.id === dmm.id; })[0];
-      if (dmm.stamps !== mm.stamps) { if (dmm.stamps > mm.stamps) mm.lastStampAt = new Date().toISOString(); if (dmm.stamps < 5) mm.used5 = false; }
-      mm.name = dmm.name.trim(); mm.phone = ph2; mm.stamps = dmm.stamps; DB.save(); ui.modal = null; ui.draft = null; render(); toast('Member disimpan.'); break;
+      var mm = memberById(dmm.id);
+      mm.name = dmm.name.trim(); mm.phone = ph2; mm.source = dmm.source || ''; DB.save(); ui.modal = null; ui.draft = null; render(); toast('Member disimpan.'); break;
     case 'delete-member':
       var del = ui.draft, backMm = ui.modal;
-      confirmBox('Hapus ' + del.name + '?', 'Data member dan stempelnya dihapus. Transaksi lama tetap tersimpan tanpa nama member.', 'Hapus', function () { S.members = S.members.filter(function (x) { return x.id !== del.id; }); if (ui.member === del.id) ui.member = null; DB.save(); ui.modal = null; ui.draft = null; render(); }, true, backMm); break;
+      confirmBox('Hapus ' + del.name + '?', 'Data member, stempel, dan hadiahnya dihapus. Transaksi lama tetap tersimpan.', 'Hapus', function () { S.members = S.members.filter(function (x) { return x.id !== del.id; }); S.vouchers = S.vouchers.filter(function (x) { return x.memberId !== del.id; }); if (ui.member === del.id) ui.member = null; DB.save(); ui.modal = null; ui.draft = null; render(); }, true, backMm); break;
 
     /* pengaturan */
-    case 'add-cost': S.settings.fixedCosts.push({ name: 'Biaya lain', amount: 0 }); DB.save(); render(); break;
-    case 'del-cost': S.settings.fixedCosts.splice(+ds.i, 1); DB.save(); render(); break;
+    /* keuangan */
+    case 'fperiod': ui.fperiod = ds.p; if (ds.p === 'custom') { ui.from = ui.from || dkey(addDays(new Date(), -6)); ui.to = ui.to || dkey(new Date()); } render(); break;
+    case 'ftab': ui.page = 'keu'; ui.finTab = ds.t; render(); break;
+    case 'cash-new': ui.modal = { type: 'cash', form: { kind: ds.k || 'expense', category: 'Lain-lain', description: '', amount: 0, account: ds.k === 'capital' ? 'bank' : 'tunai', toAccount: 'bank', date: dkey(new Date()), items: [] } }; renderModal(); break;
+    case 'pi-add': var fi = ui.modal.form; fi.items = fi.items || []; var firstRaw = S.ingredients.filter(function (x) { return x.type !== 'prep'; })[0]; fi.items.push({ ing: firstRaw ? firstRaw.id : '', qty: '', cost: '' }); renderModal(); break;
+    case 'pi-del': ui.modal.form.items.splice(+ds.i, 1); renderModal(); break;
+    case 'sc-new': ui.modal = { type: 'stockcount', form: { date: dkey(new Date()), value: '', note: '' } }; renderModal(); break;
+    case 'sc-calc': ui.modal.form.value = Math.round(stockValueApp()); renderModal(); break;
+    case 'sc-save':
+      var scf = ui.modal.form, scv = parseNum(scf.value);
+      if (!scf.date) { toast('Isi tanggal.', true); break; }
+      if (!(scv >= 0) || scf.value === '') { toast('Isi nilai stok.', true); break; }
+      S.settings.stockCounts = (S.settings.stockCounts || []).filter(function (x) { return x.date !== scf.date; }).concat([{ date: scf.date, value: scv, note: scf.note || '' }]);
+      DB.save(); ui.modal = null; render(); toast('Nilai stok disimpan.'); break;
+    case 'sc-del': S.settings.stockCounts = (S.settings.stockCounts || []).filter(function (x) { return x.date !== ds.date; }); DB.save(); render(); break;
+    case 'cash-kind': ui.modal.form.kind = ds.k; renderModal(); break;
+    case 'cash-edit': var ce = S.cash.filter(function (x) { return x.id === ds.id; })[0]; ui.modal = { type: 'cash', form: { id: ce.id, kind: ce.kind, category: ce.category || 'Lain-lain', description: ce.description, amount: ce.amount, account: ce.account, toAccount: ce.toAccount || 'bank', date: dkey(ce.at) } }; renderModal(); break;
+    case 'cash-save':
+      var cf = ui.modal.form;
+      var pitems = cf.kind === 'purchase' && !cf.id ? (cf.items || []).filter(function (x) { return x.ing && parseNum(x.qty) > 0; }) : [];
+      if (!(cf.amount > 0) && pitems.length) cf.amount = pitems.reduce(function (s, x) { return s + parseNum(x.cost); }, 0);
+      if (!(cf.amount > 0)) { toast('Isi jumlah uang.', true); break; }
+      if (cf.kind === 'transfer' && cf.account === cf.toAccount) { toast('Akun asal dan tujuan harus berbeda.', true); break; }
+      var atD = new Date(cf.date + 'T' + (cf.date === dkey(new Date()) ? new Date().toTimeString().slice(0, 8) : '12:00:00'));
+      var rec = cf.id ? S.cash.filter(function (x) { return x.id === cf.id; })[0] : { id: uid('c'), createdAt: new Date().toISOString(), refId: null };
+      if (cf.id && dkey(rec.at) === cf.date) atD = new Date(rec.at);
+      Object.assign(rec, { at: atD.toISOString(), kind: cf.kind, category: cf.kind === 'expense' ? cf.category : (cf.kind === 'purchase' ? 'Belanja bahan' : ''), description: cf.description || '', amount: cf.amount, account: cf.account, toAccount: cf.kind === 'transfer' ? cf.toAccount : null });
+      if (!cf.id) S.cash.push(rec);
+      pitems.forEach(function (x) {
+        var pi = ing(x.ing), q = parseNum(x.qty), c = parseNum(x.cost); if (!pi) return;
+        var oldP = pi.price; pi.stock = (+pi.stock || 0) + q; if (c > 0) pi.price = Math.round(c / q * 100) / 100;
+        S.logs.push({ id: uid('l'), type: 'purchase', at: rec.at, ing: pi.id, qty: q, cost: c || 0, note: 'Nota belanja' + (cf.description ? ' · ' + cf.description : '') + (c > 0 ? ' · harga ' + nf(oldP, 2) + ' → ' + nf(pi.price, 2) + '/' + pi.unit : '') });
+      });
+      if (pitems.length) rec.description = rec.description || pitems.map(function (x) { var pi = ing(x.ing); return pi ? pi.name : ''; }).join(', ');
+      DB.save(); ui.modal = null; render(); toast(pitems.length ? 'Belanja dicatat. Stok ' + pitems.length + ' bahan bertambah.' : 'Catatan kas disimpan.'); break;
+    case 'cash-del':
+      var cdel = ui.modal.form.id, backC = ui.modal;
+      confirmBox('Hapus catatan ini?', 'Catatan kas dihapus dari laporan.' + (backC.form.kind === 'purchase' ? ' Stok bahan tidak ikut berubah.' : ''), 'Hapus', function () { S.cash = S.cash.filter(function (x) { return x.id !== cdel; }); DB.save(); ui.modal = null; render(); }, true, backC); break;
+    case 'rec-one': if (recordRecurring(+ds.i)) { DB.save(); toast('Biaya rutin dicatat.'); } render(); break;
+    case 'rec-all': var nrec = 0; (S.settings.recurringCosts || []).forEach(function (x, ix) { if (recordRecurring(ix)) nrec++; }); DB.save(); render(); toast(nrec + ' biaya rutin dicatat.'); break;
+    case 'rc-add': S.settings.recurringCosts.push({ name: 'Biaya baru', category: 'Lain-lain', amount: 0, account: 'tunai' }); DB.save(); render(); break;
+    case 'rc-del': S.settings.recurringCosts.splice(+ds.i, 1); DB.save(); render(); break;
+    case 'cash-adjust':
+      var fnow = finance(periodRange('today')), diffA = parseNum(ui.cashCount) - fnow.cashNow.tunai;
+      if (!diffA) break;
+      S.cash.push({ id: uid('c'), at: new Date().toISOString(), kind: diffA > 0 ? 'income' : 'expense', category: diffA > 0 ? '' : 'Selisih kas', description: 'Selisih hitung laci', amount: Math.abs(diffA), account: 'tunai', toAccount: null, refId: null, createdAt: new Date().toISOString() });
+      ui.cashCount = ''; DB.save(); render(); toast('Selisih kas dicatat.'); break;
+    case 'export-fin': var rf = periodRange(ui.fperiod); exportExcel({ sheets: finSheets(rf), name: 'Keuangan-' + S.settings.storeName + '-' + dkey(rf.a) + (rf.days > 1 ? '_sd_' + dkey(addDays(rf.b, -1)) : '') }); break;
     case 'pick-qris': document.getElementById('file-qris').click(); break;
     case 'del-qris': S.settings.qris = ''; DB.save(); render(); break;
     case 'export-db': exportDatabase().catch(function (e) { toast('Ekspor gagal: ' + (e.message || e), true); }); break;
-    case 'restore': document.getElementById('file-restore').click(); break;
+    case 'restore': withPin({ title: 'Impor database', always: true, text: 'Data di perangkat ini akan diganti dengan isi file. Setelah PIN, pilih file .zip/.json hasil ekspor.', yes: 'Pilih file', fn: function () { renderModal(); document.getElementById('file-restore').click(); } }); break;
     case 'reset-demo':
-      confirmBox('Reset ke data contoh?', 'Semua data di perangkat ini (menu, stok, member, transaksi) diganti dengan data contoh. Unduh cadangan dulu kalau perlu.', 'Reset', function () { S = seed(); genDemo(); resetUi(); DB.replaceAll().then(function () { render(); toast('Data contoh dimuat ulang.'); }); }, true); break;
+      withPin({ title: 'Reset ke data contoh?', danger: true, always: true, yes: 'Reset', text: 'Semua data di perangkat ini (menu, stok, member, transaksi, keuangan) diganti dengan data contoh. Ekspor database dulu kalau perlu.', fn: function () { var keep = [S.settings.ownerPin, S.settings.pinRecovery]; S = seed(); S.settings.ownerPin = keep[0] || ''; S.settings.pinRecovery = keep[1] || ''; genDemo(); resetUi(); DB.replaceAll().then(function () { render(); toast('Data contoh dimuat ulang.'); }); } }); break;
     case 'clear-data':
-      confirmBox('Mulai jualan sungguhan?', 'Transaksi, member, dan riwayat stok contoh dihapus. Menu, resep, harga bahan, dan pengaturan tetap. Setelah ini, isi stok sebenarnya lewat Stok → Edit (stok opname) dan catat batch yang ada.', 'Hapus data contoh', function () {
-        S.transactions = []; S.members = []; S.logs = []; S.counter = 0; S.batches = [];
+      withPin({ title: 'Mulai jualan sungguhan?', danger: true, always: true, yes: 'Hapus data contoh', text: 'Transaksi, member, hadiah, catatan kas, stok opname, dan riwayat stok contoh dihapus. Menu, resep, harga bahan, dan pengaturan tetap. Setelah ini, isi stok sebenarnya (Stok → Edit), catat batch yang ada, dan isi saldo awal kas (Keuangan).', fn: function () {
+        S.transactions = []; S.members = []; S.logs = []; S.counter = 0; S.batches = []; S.vouchers = []; S.cash = []; S.settings.opening = { date: dkey(new Date()), tunai: 0, bank: 0 }; S.settings.stockCounts = [];
         S.ingredients.forEach(function (x) { if (x.type === 'prep') x.deficit = 0; else x.stock = 0; });
         resetUi(); DB.replaceAll().then(function () { render(); toast('Siap dipakai. Jangan lupa isi stok awal.'); });
-      }, true); break;
+      } }); break;
   }
 }
-function resetUi() { ui.cart = []; ui.member = null; ui.reg = null; ui.modal = null; ui.draft = null; ui.rewards = { r5: false, r10: false }; }
+function resetUi() { ui.cart = []; ui.member = null; ui.reg = null; ui.modal = null; ui.draft = null; ui.vouchers = []; }
 function copyText(txt) {
   if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(function () { toast('Daftar disalin.'); }, function () { fallbackCopy(txt); });
   else fallbackCopy(txt);
@@ -1738,6 +2471,11 @@ document.addEventListener('input', function (e) {
     if (ui.modal.type === 'batch') { var p = ing(ui.modal.form.ing), c = modalRoot.querySelector('[data-calc="batchcost"]'); if (c) c.textContent = rp(unitCost(p.id) * (ui.modal.form.qty || 0)); var bi = modalRoot.querySelector('[data-calc="batchinputs"]'); if (bi) { var factor = p.yieldQty > 0 ? (ui.modal.form.qty || 0) / p.yieldQty : 0; bi.innerHTML = (p.inputs || []).map(function (x) { var ii = ing(x.ing); return '<div class="row between small"><span>' + esc(ii ? ii.name : x.ing) + '</span><span>' + nf(x.qty * factor, 0) + ' ' + esc(ii ? ii.unit : '') + ' <span class="muted">(stok ' + nf(stockOf(x.ing), 0) + ')</span></span></div>'; }).join(''); } }
     return;
   }
+  if (t.dataset.pin !== undefined && ui.modal) { ui.modal[t.dataset.pin] = t.dataset.pin === 'pin' || t.dataset.pin === 'pin2' ? t.value.replace(/\D/g, '') : t.value; if (ui.modal.err) { ui.modal.err = ''; } return; }
+  if (t.dataset.sc !== undefined && ui.modal && ui.modal.form) { ui.modal.form[t.dataset.sc] = t.value; return; }
+  if (t.dataset.pi !== undefined && ui.modal && ui.modal.form) { var pr0 = ui.modal.form.items[+t.dataset.i]; if (pr0) pr0[t.dataset.pi] = t.value; if (t.dataset.pi === 'ing') renderModal(); return; }
+  if (t.dataset.cf !== undefined && ui.modal && ui.modal.form) { ui.modal.form[t.dataset.cf] = t.dataset.num !== undefined ? parseNum(t.value) : t.value; return; }
+  if (t.dataset.gv !== undefined && ui.modal && ui.modal.gv) { ui.modal.gv[t.dataset.gv] = t.value; return; }
   var k = t.dataset.in; if (!k) return;
   switch (k) {
     case 'menuQ': ui.menuQ = t.value; render(); break;
@@ -1747,6 +2485,10 @@ document.addEventListener('input', function (e) {
     case 'reg-ref': ui.reg.ref = t.value; break;
     case 'reg-consent': ui.reg.consent = t.checked; break;
     case 'target': ui.target = parseNum(t.value) || 40; refreshCalc(); break;
+    case 'cashCount':
+      ui.cashCount = t.value; var fx = finance(periodRange('today')), dv = t.value === '' ? null : parseNum(t.value) - fx.cashNow.tunai, de = modalRoot.ownerDocument.querySelector('[data-calc="cc-diff"]'), db = document.querySelector('[data-act="cash-adjust"]');
+      if (de) { de.textContent = dv == null ? '—' : (dv > 0 ? '+' : '') + rp(dv); de.style.color = dv == null ? 'var(--muted)' : Math.abs(dv) < 1 ? 'var(--ok)' : 'var(--bad)'; }
+      if (db) db.disabled = !dv; break;
     case 'rc-wa':
       ui.modal.phone = t.value; var tx = S.transactions.filter(function (x) { return x.id === ui.modal.tx; })[0], a = document.getElementById('wa-receipt');
       if (a && tx) { var ok = normPhone(t.value).length >= 9; a.href = ok ? 'https://wa.me/' + waNum(t.value) + '?text=' + encodeURIComponent(receiptText(tx)) : '#'; a.style.opacity = ok ? '' : '.45'; a.style.pointerEvents = ok ? '' : 'none'; a.setAttribute('aria-disabled', ok ? 'false' : 'true'); }
@@ -1770,10 +2512,14 @@ document.addEventListener('change', function (e) {
     if (t.dataset.bool !== undefined) v = t.checked;
     else if (t.dataset.pct !== undefined) v = parseNum(t.value) / 100;
     else if (t.dataset.num !== undefined) v = parseNum(t.value);
+    else if (t.dataset.list !== undefined) v = t.value.split(',').map(function (x) { return x.trim(); }).filter(Boolean);
     else v = t.value;
-    S.settings[key] = v; DB.save(); toast('Tersimpan.'); if (key === 'storeName') render(); return;
+    S.settings[key] = v; DB.save(); toast('Tersimpan.'); if (['storeName', 'cardSize', 'midRewardAt'].indexOf(key) >= 0) render(); return;
   }
-  if (t.dataset.cost) { var c = S.settings.fixedCosts[+t.dataset.i]; if (c) { c[t.dataset.cost] = t.dataset.cost === 'amount' ? parseNum(t.value) : t.value; DB.save(); toast('Tersimpan.'); } return; }
+  if (t.dataset.rc) { var c = S.settings.recurringCosts[+t.dataset.i]; if (c) { c[t.dataset.rc] = t.dataset.rc === 'amount' ? parseNum(t.value) : t.value; DB.save(); toast('Tersimpan.'); } return; }
+  if (t.dataset.op) { var op = S.settings.opening = S.settings.opening || {}; op[t.dataset.op] = t.dataset.op === 'date' ? t.value : parseNum(t.value); DB.save(); render(); toast('Saldo awal disimpan.'); return; }
+  if (t.dataset.pset) { var pr = S.settings.printer = S.settings.printer || {}, pk = t.dataset.pset; pr[pk] = t.type === 'checkbox' ? t.checked : pk === 'width' ? +t.value : t.value; DB.save(); if (pk === 'mode') render(); toast('Tersimpan.'); return; }
+  if (t.dataset.gv === 'type' && ui.modal && ui.modal.gv) { ui.modal.gv.type = t.value; renderModal(); return; }
   if (t.dataset.rp) { ui[t.dataset.rp] = t.value; render(); return; }
   if (t.dataset.in === 'reg-consent' && ui.reg) { ui.reg.consent = t.checked; return; }
   if (t.id === 'file-restore' && t.files[0]) {
@@ -1788,12 +2534,15 @@ document.addEventListener('change', function (e) {
   }
 });
 document.addEventListener('keydown', function (e) {
-  if (e.key === 'Escape' && ui.modal && ui.modal.type !== 'confirm') { act('close', {}); }
+  if (e.key === 'Escape' && ui.modal && (ui.modal.type === 'pin' || ui.modal.type === 'pinforgot')) { act('pin-cancel', {}); return; }
+  if (e.key === 'Escape' && ui.modal && ui.modal.type !== 'confirm' && ui.modal.type !== 'pincode') { act('close', {}); }
+  if (e.key === 'Enter' && e.target && e.target.dataset && (e.target.dataset.pin === 'pin' || e.target.dataset.pin === 'pin2' || e.target.dataset.pin === 'other')) { e.preventDefault(); act('pin-ok', {}); }
+  if (e.key === 'Enter' && e.target && e.target.dataset && e.target.dataset.pin === 'rec') { e.preventDefault(); act('pin-recover', {}); }
   if (e.key === 'Enter' && e.target && e.target.id === 'wa-in') { e.preventDefault(); act('lookup', {}); }
   if (e.key === 'Enter' && e.target && e.target.id === 'cash-in') { e.preventDefault(); var b = document.getElementById('btn-complete'); if (b && !b.disabled) act('complete', {}); }
 });
 
-window.BURPI = { get state() { return S; }, DB: DB, fromTables: fromTables, toTables: toTables };
+window.BURPI = { get state() { return S; }, DB: DB, fromTables: fromTables, toTables: toTables, escpos: escposReceipt, finance: function (k) { return finance(periodRange(k)); } };
 app.innerHTML = '<div class="empty" style="padding-top:35vh">Memuat data…</div>';
 DB.init().then(function () {
   render();
