@@ -45,7 +45,7 @@ async function idbSet(k, v) { const d = await idb(); return new Promise((res, re
 
 let sqlJsPromise = null;
 function loadSqlJs() {
-  if (!sqlJsPromise) sqlJsPromise = window.initSqlJs({ locateFile: (f) => 'lib/' + f });
+  if (!sqlJsPromise) sqlJsPromise = window.__SQL_WASM_B64 ? window.initSqlJs({ wasmBinary: Uint8Array.from(atob(window.__SQL_WASM_B64), (c) => c.charCodeAt(0)) }) : window.initSqlJs({ locateFile: (f) => "lib/" + f });
   return sqlJsPromise;
 }
 async function openWebDb() {
